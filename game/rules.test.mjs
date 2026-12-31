@@ -261,3 +261,90 @@ test('Weather fronts, surface drying and lighting match the selected world',()=>
   assert.equal(drying,id!==1)
  }
 })
+
+import {prepareRace,raceStats,profile,upgrade,award,unlocked,levels,boostSpeed} from './race.mjs'
+
+test('Upgrades spend credits once per tier and stay with the selected race car',()=>{
+ const save=profile(null,3)
+ assert.equal(upgrade(save,1,0),true)
+ assert.equal(save.credits,0)
+ assert.equal(upgrade(save,1,0),false)
+ assert.equal(upgrade(save,1,3),false)
+ assert.equal(raceStats(1,save.builds[1]).speed,217)
+ assert.equal(models[1].speed,211)
+ assert.equal(raceStats(0,save.builds[0]).speed,207)
+ save.credits=5000
+ for(let i=0;i<3;i++)assert(upgrade(save,0,2))
+ assert(!upgrade(save,0,2))
+ assert.equal(save.credits,3200)
+ const restored=profile(JSON.parse(JSON.stringify(save)),3)
+ assert.deepEqual(save,restored)
+ assert.equal(raceStats(0,restored.builds[0]).capacity,7)
+ assert.deepEqual(raceStats(1,[4,-1,'1']),raceStats(1))
+})
+test('Bot levels unlock in order per world and reward a first clear just once',()=>{
+ const save=profile(null,3)
+ assert(!unlocked(save.best[0],1))
+ assert.equal(award(save,0,1,1,45),undefined)
+ assert.equal(award(save,0,0,4,160).earned,100)
+ assert(!unlocked(save.best[0],1))
+ for(const [i,level] of levels.entries()){
+  assert(unlocked(save.best[0],i))
+  assert.equal(award(save,0,i,level.target,90).earned,300+i*100)
+  assert.equal(award(save,0,i,1,83).earned,100)
+  assert.equal(award(save,0,i,1,87).earned,100)
+  assert.equal(save.best[0][i],83)
+ }
+ assert(!unlocked(save.best[0],levels.length))
+ assert(!unlocked(save.best[1],1))
+ assert.deepEqual(profile(save,3),save)
+ for(const route of circuits){
+  let last=Infinity
+  for(const {target,pace} of levels){
+   const time=bot(6-target,250,route,pace).finish
+   assert(time>0&&time<last)
+   last=time
+  }
+ }
+})
+test('Nitro drains on throttle, eases off above normal speed and recharges while moving',()=>{
+ const p=driver(start(0),-3)
+ prepareRace(p,[3,2,0])
+ const boost={...accelerate,boost:true}
+ const step=input=>{
+  Object.assign(p,at(200))
+  drive(p,input,.01,true)
+ }
+ step(boost)
+ assert(!p.boosting)
+ p.v=12
+ step({...boost,drift:true})
+ assert(!p.boosting)
+ assert.equal(p.nitro,4)
+ for(let i=0;i<350;i++)step(boost)
+ const top=p.tune.speed/3.6
+ assert(p.boosting&&p.v>top&&p.v<=top+boostSpeed)
+ const v=p.v
+ step(accelerate)
+ assert(!p.boosting&&p.v<v&&v-p.v<.3)
+ for(let i=0;i<60;i++)step(boost)
+ assert.equal(p.nitro,0)
+ assert(!p.boosting)
+ for(let i=0;i<180;i++)step(accelerate)
+ assert.equal(p.nitro,0)
+ for(let i=0;i<1600;i++)step(accelerate)
+ assert.equal(p.nitro,4)
+})
+test('Open World ignores racing parts and boost input even on a prepared driver',()=>{
+ const stock=driver({...at(250),model:2}),tuned={...stock}
+ prepareRace(tuned,[3,3,3])
+ const area={solids:[],obstacles:[]}
+ for(let i=0;i<150;i++){
+  drive(stock,{...accelerate,left:true},.01,false,area)
+  drive(tuned,{...accelerate,left:true,boost:true},.01,false,area)
+ }
+ assert.equal(tuned.v,stock.v)
+ assert.equal(tuned.yaw,stock.yaw)
+ assert.equal(tuned.nitro,7)
+ assert(!tuned.boosting)
+})

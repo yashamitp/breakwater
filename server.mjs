@@ -5,6 +5,7 @@ import {networkInterfaces} from 'node:os'
 import {execFile} from 'node:child_process'
 import {randomInt} from 'node:crypto'
 import {validModel} from './game/models.mjs'
+import {raceStats,boostSpeed} from './game/race.mjs'
 import {bot} from './game/drive.mjs'
 import {circuits,validWorld} from './game/route.mjs'
 const lan=process.argv.includes('--lan')
@@ -34,7 +35,7 @@ function begin(r){
 }
 function snapshots(r){
  const elapsed=(Date.now()-r.start)/1000
- const players=r.players.map(({id,name,x,z,yaw,v,s,finish,model,seaGlass})=>({id,name,x,z,yaw,v,s,finish,model,seaGlass}))
+ const players=r.players.map(({id,name,x,z,yaw,v,s,finish,model,seaGlass,boosting})=>({id,name,x,z,yaw,v,s,finish,model,seaGlass,boosting}))
  if(r.bots)for(let i=1;i<=5;i++){
   const opponent=bot(i,Math.max(0,elapsed),r.route)
   players.push({...opponent,id:6+i,name:'Bot '+i,v:elapsed<0?0:opponent.v})
@@ -66,6 +67,7 @@ ws.on('connection',socket=>{
  r={code,world,route:circuits[world],public:m.type==='public',players:[]};rooms.set(code,r)
  }}
  p.model=validModel(m.model);p.seaGlass=m.seaGlass===true
+ p.maxSpeed=raceStats(p.model,m.build).speed/3.6+boostSpeed
  p.id=[0,1,2,3,4,5].find(id=>!r.players.some(a=>a.id===id));p.name='Driver '+(p.id+1)
  r.players.push(p);waiting(r)
 
@@ -76,14 +78,14 @@ ws.on('connection',socket=>{
  return
  }
  if(m.type!=='drive'||now<r.start||p.finish)return
- if(![m.x,m.z,m.yaw,m.v].every(Number.isFinite)||Math.abs(m.v)>60)return
+ if(![m.x,m.z,m.yaw,m.v].every(Number.isFinite)||m.v< -12||m.v>p.maxSpeed+.01)return
  const {nearest,length,stepProgress}=r.route
  const q=nearest(m.x,m.z),dt=Math.min(.55,(now-p.last)/1000)
- if(q.distance>9.1||Math.hypot(m.x-p.x,m.z-p.z)>63*dt+7)return
+ if(q.distance>9.1||Math.hypot(m.x-p.x,m.z-p.z)>(p.maxSpeed+4)*dt+7)return
  const s=stepProgress(p.s,m.x,m.z)
  if(s===p.s&&Math.abs(q.s-p.s)>31&&Math.abs(q.s-p.s)<length-31)return
- if(s>(now-r.start)*.059+4)return
- Object.assign(p,{x:m.x,z:m.z,yaw:m.yaw,v:m.v,last:now,s})
+ if(s>(now-r.start)*(p.maxSpeed+1)/1000+4)return
+ Object.assign(p,{x:m.x,z:m.z,yaw:m.yaw,v:m.v,boosting:m.boosting===true,last:now,s})
  if(p.s>=length){p.finish=(now-r.start)/1000;snapshots(r)}
  })
  socket.on('close',()=>{

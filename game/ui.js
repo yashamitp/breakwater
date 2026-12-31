@@ -1,3 +1,4 @@
+import {levels,parts,prices} from './race.mjs'
 const style = `
 #breakwater {
  --sun:#ffcb38; --ink:#071420; --paper:#f6f9fa; --muted:#c1d2de;
@@ -137,6 +138,18 @@ const style = `
   & .garage,& .car-info{gap:1.8dvh}
   & .car-info p{display:none}
  }
+ & .nitro{margin-top:6px;display:grid;grid-template-columns:1fr auto;gap:5px 14px;width:calc(100% - 1.6vw);padding:.55em 1.1em .8em;background:#051524e6;color:#88e6ff;touch-action:none}
+ & .nitro .charge{display:block;grid-column:1/-1;background:#254254;transform:skewX(-18deg);mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent 0 5%)}
+ & .charge i{display:block;height:clamp(6px,.55vw,11px);background:linear-gradient(90deg,#038cff,#62f6ff);transform-origin:left}
+ & .nitro.active{box-shadow:0 0 16px #01ccff77;background:#004b71;color:white}
+ & .nitro.active i{background:white}
+ & .nitro .tap{display:none}
+ @media (hover:none),(pointer:coarse){
+  & .nitro .tap{display:inline}
+  & .nitro .key{display:none}
+  & .nitro{min-height:43px}
+  & .nitro.label{font-size:10px}
+ }
  & .raceview{position:absolute;inset:0;background:linear-gradient(0deg,#03101a91,transparent 27%),linear-gradient(180deg,#08182833,transparent 21%)}
  & .hud{position:absolute;top:var(--top);left:var(--gutter);display:flex;flex-direction:column;align-items:flex-start;filter:drop-shadow(0 .25vw .55vw #05121e23)}
  & .tag{display:flex;align-items:center;gap:.7vw;padding:.65vw 2.25vw .65vw 1.25vw;background:var(--sun);color:var(--ink);clip-path:polygon(0 0,100% 0,calc(100% - .62vw) 100%,0 100%)}
@@ -179,6 +192,21 @@ const style = `
  & .panel .message{color:var(--sun);white-space:pre-line}
  & .stack{display:grid;gap:8px}
  & .bar{display:flex;align-items:center;justify-content:space-between;gap:.75em;background:#13293be8;box-shadow:inset 0 0 0 1px #aaccde46;padding:.8em 1em;min-height:44px;font-weight:700}
+ & .panel .balance{display:flex;align-items:center;justify-content:space-between;color:var(--sun);padding-block:.25em}
+ & .panel .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ & .panel .pair .bar{padding:.72em;font-size:.94em}
+ & .panel .tier{display:grid;gap:.35em;flex-grow:1}
+ & .tier small{font-weight:500;letter-spacing:.02em}
+ & .tier .pips{display:flex;gap:4px}
+ & .tier i{height:4px;width:21px;background:#819aac66;transform:skewX(-14deg)}
+ & .tier i.fitted{background:var(--sun)}
+ & .panel .buy{color:var(--sun);white-space:nowrap}
+ & .panel .bar:hover:not(:disabled) .buy{color:inherit}
+ & .panel .stage{padding:.65em 1em;gap:1em}
+ & .panel .stage .num{font-size:1.6em}
+ & .stage small{font-size:.82em;letter-spacing:.03em}
+ & .stage:disabled,& .panel .part:disabled{opacity:.72}
+ & .stage .tier{gap:.05em}
  & .bar.primary{color:var(--ink);background:var(--sun);clip-path:polygon(0 0,100% 0,calc(100% - .7em) 100%,0 100%);padding-right:1.4em}
  & .bar:not(:disabled):is(:hover,:focus-visible){background:white;color:var(--ink)}
  & .bar.primary:focus-visible{outline-offset:-4px;outline-color:var(--ink)}
@@ -355,7 +383,7 @@ export function createUI(action) {
   const status = root.querySelector('.toast')
   const pointers = new Map()
   const keys = new Set()
-  let sound = true, timer, bindings, bar, arc, current
+  let sound = true, timer, bindings, bar, arc, current, nitro
   const ui = { show, hud, toast, keys, map: null }
   const escape = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const icon = id => `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`
@@ -390,15 +418,15 @@ export function createUI(action) {
       </header>
       <div class="car-info" aria-live="polite">
         <div>
-          ${mark((hunt ? 'Open world' : 'Online race')+' &nbsp; / &nbsp; Garage')}
+          ${mark((hunt ? 'Open world' : 'Race')+' &nbsp; / &nbsp; Garage')}
           <h1 class="display">${escape(car.name)}</h1>
           <div class="label">${escape(car.type)}</div>
           <p>${escape(car.description)}</p>
         </div>
         <div class="specs">
           ${spec('Top speed',car.speed,'km/h')}
-          ${spec('Acceleration',car.acceleration,'/ 100')}
-          ${spec('Handling',car.handling,'/ 100')}
+          ${spec('Acceleration',car.acceleration,'pts')}
+          ${spec('Handling',car.handling,'pts')}
         </div>
         ${button('confirmCar',hunt ? 'Drive' : 'Continue to lobby',true)}
       </div>
@@ -410,17 +438,22 @@ export function createUI(action) {
       </nav>
     </section>`
   }
-  function driving(hunt) {
+  function driving(hunt,level) {
     return `<section class="raceview">
       <div class="hud">
         ${hunt ? `<h2 class="tag label">${icon('box')}<span><span data-bind="found"></span> / 12 packages found</span></h2>${clue}` :
-        `<h2 class="tag label">${icon('flag')} ${raceTitle()}</h2>
+        `<h2 class="tag label">${icon('flag')} ${level>=0?'Level '+(level+1)+' &nbsp; / &nbsp; '+target(level):raceTitle()}</h2>
         <div class="stats">
           <div><p class="label">Position</p><span class="num"><span class="yellow" data-bind="position"></span><small> / <span data-bind="total"></span></small></span></div>
           <div><p class="label">Progress</p><span class="num"><span data-bind="progress"></span><small>%</small></span></div>
           <div><p class="label">Time</p><span class="num clock"><span data-bind="time"></span><small data-bind="frac"></small></span></div>
         </div>
-        <div class="progress"><i></i></div>`}
+        <div class="progress"><i></i></div>
+        <button class="nitro label" data-key="ShiftLeft" aria-label="Hold for nitro">
+          <span>Nitro &nbsp; <span data-bind="nitro"></span>%</span>
+          <span><span class="key">Shift / RB</span><span class="tap">Hold to boost</span></span>
+          <span class="charge"><i></i></span>
+        </button>`}
       </div>
       <div class="mini">
         <canvas class="radar" width="320" height="320" aria-label="Minimap"></canvas>
@@ -439,31 +472,70 @@ export function createUI(action) {
       <div class="panel">${mark(label)}<h1 class="display">${escape(title)}</h1>${content}</div>
     </section>`
   }
+  const target=i=>levels[i].target===1?'Win':'Top '+levels[i].target
+  const toLobby=`<button class="back action" data-action="raceMenu">${icon('prev')} Race lobby</button>`
+  const stageLink=(i,label)=>`<button class="bar primary" data-action="level" data-index="${i}">${label}${icon('next')}</button>`
   function render(view, d) {
     switch (view) {
       case 'menu':
         return `<section class="cover home">${photo}<div class="choice">
           ${mark(destinations[worldId].name+' &nbsp; / &nbsp; '+destinations[worldId].road)}${wordmark}
-          ${mode('lobby','flag','Online Race','2–6 drivers')}${mode('hunt','mount','Open World','Package hunt')}
+          ${mode('lobby','flag','Race','Bot levels + multiplayer')}${mode('hunt','mount','Open World','Package hunt')}
         </div>
         <button class="action bottom" data-action="map">${worldMap}</button>
         ${tools(false)}</section>`
       case 'garage': return garage(d)
       case 'loading':
         return setup('Breakwater','Preparing scene',`<div class="meter" role="progressbar" aria-label="Loading"></div>`)
-      case 'lobby':
-        return setup('Online Race &nbsp; / &nbsp; 2–6 drivers',raceTitle(),`
+      case 'levels':
+        return setup(raceTitle()+' &nbsp; / &nbsp; Solo','Bot levels',`
+          <p>Race five bots. Meet the target to advance. Earn 100 CR for every finish, plus a first clear bonus.</p>
+          <div class="stack">
+           ${levels.map(({name},i)=>`<button class="bar stage ${i===d.next?'primary':''}" data-action="level" data-index="${i}" ${d.next>=0&&i>d.next?'disabled':''}>
+            <span class="num">0${i+1}</span><span class="tier">${name}<small>${target(i)}</small></span>
+            <small>${d.times[i]|| (i===d.next?'Start':'Locked')}</small>${icon('next')}</button>`).join('')}
+          </div>
+          ${button('tuning','Upgrades &nbsp; / &nbsp; '+d.credits+' CR')}
+          ${toLobby}`)
+      case 'tuning': {
+        const {speed,acceleration,handling,capacity}=d.car
+        const stats=[speed+' km/h · '+acceleration+' accel',handling+' steering',capacity+' s boost']
+        const gains=['+6 km/h · +5 accel','+4 steering','+1 s boost']
+        return setup('Race &nbsp; / &nbsp; Upgrades',d.car.name,`
+          <div class="balance label"><span>Race credits</span><strong>${d.credits} CR</strong></div>
+          <p>Spend credits on this car for all races. Open World always uses the stock car.</p>
           ${text(d.message)}
-          ${d.online === false ? `<p>For multiplayer, launch <strong>Start Breakwater.cmd</strong> in the game folder. Practice is available offline.</p>` :
+          <div class="stack">
+           ${parts.map((name,i)=>{
+             const n=d.build[i],cost=prices[n]
+             return `<button class="bar part" data-action="upgrade" data-index="${i}" ${cost&&cost<=d.credits?'':'disabled'}>
+              <span class="tier">${name} · ${n}/3
+               <span class="pips">${prices.map((_,j)=>`<i class="${j<n?'fitted':''}"></i>`).join('')}</span>
+               <small>${stats[i]}${cost?' &nbsp; / &nbsp; '+gains[i]:''}</small>
+              </span><span class="buy">${cost?cost+' CR':'MAX'}</span></button>`
+           }).join('')}
+          </div>
+          ${button('levels','Earn credits in bot levels',true)}
+          ${toLobby}`)
+      }
+      case 'lobby':
+        return setup(destinations[worldId].name+' &nbsp; / &nbsp; Race',raceTitle(),`
+          ${text(d.message)}
+          <div class="balance label"><button data-action="lobby" title="Change car or world">${d.car} &nbsp; / &nbsp; Change</button><span>${d.credits} CR</span></div>
+          <div class="stack">
+            ${button('levels','Bot levels',true)}
+            <div class="pair">${button('tuning','Upgrades')}${button('practice','Practice')}</div>
+          </div>
+          <div class="rule"></div>
+          ${d.online === false ? `<p>For multiplayer, launch <strong>Start Breakwater.cmd</strong> in the game folder.</p>` :
           `<div class="stack">
-            ${button('public','Public match',true)}
+            ${button('public','Public match')}
             ${button('private','Create private room')}
             <form class="join">
               <input name="code" aria-label="Room code" placeholder="Room code" required maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" pattern=".*\\S.*">
               <button class="bar" type="submit">Join ${icon('next')}</button>
             </form>
-          </div><div class="rule"></div>`}
-          ${button('practice','Practice against 5 AI drivers', d.online === false)}
+          </div>`}
           ${back}`)
       case 'waiting': {
         const ready = d.players?.length >= 2
@@ -475,7 +547,7 @@ export function createUI(action) {
           ${d.host && (ready||d.code) ? button('start','Start race',true,!ready) : ''}
           ${back}`)
       }
-      case 'race': case 'hunt': return driving(view === 'hunt')
+      case 'race': case 'hunt': return driving(view === 'hunt',d.level)
       case 'map':
         return `<section class="cover sheet">
           <aside>
@@ -500,6 +572,7 @@ export function createUI(action) {
             <span class="keyboard"><kbd>Space</kbd> Handbrake</span>
             <span class="keyboard"><kbd>R</kbd> Reset</span>
             ${d.hunt ? `<span class="keyboard"><kbd>M</kbd> Map</span><span class="keyboard"><kbd>Q</kbd> Next clue</span>` : ''}
+            ${d.hunt?'':'<span>Hold Shift / RB with gas for nitro</span>'}
             <span>Drag to look around</span>
           </div>
           <div class="stack">
@@ -517,7 +590,10 @@ export function createUI(action) {
         return setup(d.hunt ? 'Package hunt' : raceTitle(),d.title,`
           ${text(d.message)}
           ${list(d.rows)}
-          ${button('again',d.hunt ? 'New hunt' : 'Race again',true)}
+          ${d.level>=0?`<div class="stack">
+           ${d.nextLevel!=null?stageLink(d.nextLevel,'Next level') : button('again',d.title==='Try again'?'Retry level':'Race again',true)}
+           <div class="pair">${button('levels','Bot levels')}${button('tuning','Upgrades')}</div>
+          </div>`:button('again',d.hunt ? 'New hunt' : 'Race again',true)}
           ${back}`)
       case 'error':
         return setup('Breakwater','Unable to start',`${text(d.message)}${back}`)
@@ -537,6 +613,7 @@ export function createUI(action) {
     ui.map = main.querySelector('canvas')
     bindings = Object.fromEntries([...main.querySelectorAll('[data-bind]')].map(el => [el.dataset.bind,el]))
     bar = main.querySelector('.progress i')
+    nitro = main.querySelector('.nitro')
     arc = main.querySelector('.arc')
     hud(data)
   }
@@ -557,6 +634,11 @@ export function createUI(action) {
         node.textContent = value
         if (name === 'center') node.classList.toggle('short', value.length <= 3)
       }
+    }
+    if (nitro) {
+      nitro.classList.toggle('active',!!data.boosting)
+      nitro.lastElementChild.firstElementChild.style.transform='scaleX('+data.nitro/100+')'
+      nitro.style.color=data.depleted?'#becdd8':''
     }
     if (bar) bar.style.width = Math.max(0,Math.min(100,data.progress || 0))+'%'
     if (arc) arc.setAttribute('stroke-dasharray', Math.min(100,Math.round((data.speed || 0) / 2.1))+' 100')
@@ -582,7 +664,7 @@ export function createUI(action) {
       btn.innerHTML = icon(sound?'on':'off')
     }
     btn.blur()
-    if (id === 'selectCar') action(id, Number(btn.dataset.index))
+    if (btn.hasAttribute('data-index')) action(id, Number(btn.dataset.index))
     else action(id)
   })
   main.addEventListener('pointerdown', e => {

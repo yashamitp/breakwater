@@ -1,3 +1,4 @@
+import {levels,profile,raceStats,unlocked,award,upgrade,prepareRace} from './race.mjs'
 import {conditions,nextTime,weatherNames} from './climate.mjs'
 import {createTraffic} from './traffic.mjs'
 import {models,validModel} from './models.mjs'
@@ -18,6 +19,14 @@ try{
  selected=validModel(Number(localStorage.getItem('bw-car')))
  seaGlass=seaGlass&&localStorage.getItem('bw-paint')!=='stock'
 }catch{}
+const raceKey='bw-racing-1'
+let savedRace,level=-1
+try{savedRace=JSON.parse(localStorage.getItem(raceKey))}catch{}
+const career=profile(savedRace,destinations.length)
+const tuned=id=>raceStats(id,career.builds[id])
+function saveCareer(){
+ try{localStorage.setItem(raceKey,JSON.stringify(career));return true}catch{return false}
+}
 function changeWorld(id){
  if(worldId===id)return
  save()
@@ -32,7 +41,7 @@ function changeWorld(id){
 }
 function garage(kind,index=selected){
  garageMode=kind;selected=(index+models.length)%models.length
- screen('garage',{mode:kind,index:selected,models,reward:hunt.reward,seaGlass})
+ screen('garage',{mode:kind,index:selected,models:kind==='race'?models.map((_,i)=>tuned(i)):models,reward:hunt.reward,seaGlass})
  gfx.preview(selected,seaGlass,rotation)
 }
 function selectVehicle(){
@@ -70,18 +79,25 @@ function initAudio(){
 function engineAudio(v,off=false){
  if(!audio)return
  volume.gain.setTargetAtTime(off||!sound?0:.033+Math.min(.026,v*.0008),audio.currentTime,.08)
- motor.frequency.setTargetAtTime(49+v*2.3+(v%11)*6,audio.currentTime,.09)
+ motor.frequency.setTargetAtTime(49+(p.boosting?32:0)+v*2.3+(v%11)*6,audio.currentTime,.09)
 }
 function disconnect(){
  if(ws){ws.onclose=ws.onmessage=ws.onerror=null;ws.close();ws=null}
 }
 function lobby(message=''){
- disconnect();mode='';screen('lobby',{online,message})
+ disconnect();mode='';level=-1
+ screen('lobby',{online,message,car:models[selected].name,credits:career.credits})
+}
+function raceMenu(view,message=''){
+ disconnect();mode='';level=-1
+ const best=career.best[worldId]
+ screen(view,{message,credits:career.credits,car:tuned(selected),build:career.builds[selected],
+  times:best.map(t=>t?fmt(t):''),next:best.indexOf(null)})
 }
 function connect(type,code){
  disconnect()
  const socket=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
- socket.onopen=()=>send({type,code,world:worldId,model:selected,seaGlass})
+ socket.onopen=()=>send({type,code,world:worldId,model:selected,seaGlass,build:career.builds[selected]})
  socket.onerror=()=>lobby('Unable to connect to the race server.')
  socket.onclose=()=>lobby('Connection closed. Rejoin a match to race again.')
  socket.onmessage=e=>{
@@ -108,6 +124,7 @@ function updateCases(){
 }
 function begin(kind,slot=0,delay=3300){
  if(kind==='practice')slot=4
+ else level=-1
  skyTime=kind==='hunt'?hunt.skyTime||0:0
  weatherMode=0
  climate=conditions(worldId,skyTime)
@@ -116,6 +133,7 @@ function begin(kind,slot=0,delay=3300){
  if(kind==='hunt'&&hunt.found.length===12)return result()
  selectVehicle()
  if(kind==='hunt')traffic??=createTraffic()
+ else prepareRace(p,career.builds[selected])
  updateCases();snap=true;startTime=performance.now()+delay
  if(kind==='practice')opponents=Array.from({length:5},(_,i)=>bot(i+1,0))
  screen(kind==='hunt'?'hunt':'race',data())
@@ -163,7 +181,7 @@ function reset(){
  if(mode==='hunt'){
  const n=nearest(p.x,p.z)
  p=driver(n.distance<45?at(n.s):spawn)
- }else p=driver(at(p.s),p.s)
+ }else Object.assign(p,driver(at(p.s),p.s),{boosting:false})
  selectVehicle();snap=true;look=0
 }
 function resume(){
@@ -195,7 +213,17 @@ function action(id,arg){
   }catch{}
   return garageMode==='race'?lobby():begin('hunt')
  case 'menu':return abandon()
- case 'practice':return prepare(()=>begin('practice'))
+ case 'raceMenu':return lobby()
+ case 'levels':case 'tuning':return raceMenu(id)
+ case 'upgrade':
+  if(view==='tuning'&&upgrade(career,selected,arg))
+   raceMenu('tuning',saveCareer()?'':'Unable to save. Changes last for this session.')
+  return
+ case 'level':
+  if(!unlocked(career.best[worldId],arg))return
+  level=arg
+  return begin('practice')
+ case 'practice':level=-1;return prepare(()=>begin('practice'))
 
  case 'private':case 'public':case 'join':return prepare(()=>connect(id,arg))
  case 'start':return send({type:'start'})
@@ -221,13 +249,24 @@ function result(){
  screen('result',{hunt:true,title:worldId?destinations[worldId].name+' cleared':'Bay cleared',message:'All 12 packages collected. Sea Glass paint unlocked for your next drive.',rows:[]})
  }else{
  const ranks=ranking(),place=ranks.findIndex(q=>q.name==='You')+1
- screen('result',{title:place===1?'You won':'Finished '+place+' / '+ranks.length,message:destinations[worldId].race+'   ·   '+fmt(finish),rows:ranks.map((q,i)=>(i+1)+'   '+q.name+'   '+(q.finish?fmt(q.finish):'Racing'))})
+ let title=place===1?'You won':'Finished '+place+' / '+ranks.length
+ let message=destinations[worldId].race+'   ·   '+fmt(finish),nextLevel=null
+ if(mode==='practice'&&level>=0){
+  const {earned,passed,first}=award(career,worldId,level,place,finish)
+  if(passed&&level+1<levels.length)nextLevel=level+1
+  title=passed?(nextLevel===null?'Series won':'Level cleared'):'Try again'
+  message='Level '+(level+1)+'   /   '+place+' of 6   /   '+fmt(finish)+'\n+'+earned+' CR   ·   '+career.credits+' CR total'
+  if(first&&nextLevel!==null)message+='   ·   Level '+(nextLevel+1)+' unlocked'
+  if(!saveCareer())message+='\nUnable to save. Changes last for this session.'
+ }
+ screen('result',{title,message,level,nextLevel,rows:ranks.map((q,i)=>(i+1)+'   '+q.name+'   '+(q.finish?fmt(q.finish):'Racing'))})
  if(opponents.every(q=>q.finish))disconnect()
  }
 }
 function data(){
  let v=Math.abs(p.v),race=mode==='practice'||mode==='live'
- return {conditions:climate.clock+'   /   '+climate.label,speed:v*3.6,gear:p.v<-.1?'R':String(Math.min(6,1+Math.floor(v/10.5))),position:ranking().findIndex(q=>q.name==='You')+1,total:opponents.length+1,progress:clamp(Math.floor(p.s/length*100),0,100),time:fmt(elapsed),clue:hunt.found.length===12?'All cases recovered.':sites[hunt.ids[hunt.index]].hint,clueNumber:hunt.index+1,found:hunt.found.length,center:race?(elapsed<0?String(Math.ceil(-elapsed)):elapsed<.95?'GO':Math.cos(p.yaw-at(p.s).yaw)<-.3?'Wrong way':''):''}
+ return {level,boosting:p.boosting,nitro:race?Math.round(100*p.nitro/p.tune.capacity):0,depleted:p.depleted,
+ conditions:climate.clock+'   /   '+climate.label,speed:v*3.6,gear:p.v<-.1?'R':String(Math.min(6,1+Math.floor(v/10.5))),position:ranking().findIndex(q=>q.name==='You')+1,total:opponents.length+1,progress:clamp(Math.floor(p.s/length*100),0,100),time:fmt(elapsed),clue:hunt.found.length===12?'All cases recovered.':sites[hunt.ids[hunt.index]].hint,clueNumber:hunt.index+1,found:hunt.found.length,center:race?(elapsed<0?String(Math.ceil(-elapsed)):elapsed<.95?'GO':Math.cos(p.yaw-at(p.s).yaw)<-.3?'Wrong way':''):''}
 }
 function checkFind(){
  for(const id of hunt.ids){
@@ -247,7 +286,8 @@ function shortcut(code){
   if(code==='KeyV')adjustSky('weather')
  }
  if(code==='Escape'){
- if(running())pause()
+ if(view==='levels'||view==='tuning')lobby()
+ else if(running())pause()
  else if(view==='pause'||view==='map')resume()
  else abandon()
  }
@@ -280,7 +320,7 @@ function controls(){
  for(let [b,k] of [[9,'Escape'],[2,'KeyR'],[3,'KeyM'],[1,'KeyQ']]){
  let hit=pad.buttons[b]?.pressed;if(hit&&!gamepadOld[b])shortcut(k);gamepadOld[b]=hit
  }}
- return {gas:down('KeyW','ArrowUp',7),stop:down('KeyS','ArrowDown',6),left:down('KeyA','ArrowLeft',14)||axis<-.18,right:down('KeyD','ArrowRight',15)||axis>.18,drift:down('Space','Space',0)}
+ return {boost:down('ShiftLeft','ShiftRight',5),gas:down('KeyW','ArrowUp',7)||ui.keys.has('ShiftLeft'),stop:down('KeyS','ArrowDown',6),left:down('KeyA','ArrowLeft',14)||axis<-.18,right:down('KeyD','ArrowRight',15)||axis>.18,drift:down('Space','Space',0)}
 }
 function tick(now){
  requestAnimationFrame(tick)
@@ -298,7 +338,7 @@ function tick(now){
  if(mode==='hunt')hunt.skyTime=skyTime
  climate=conditions(worldId,skyTime,weatherMode)
  if(mode==='live')for(let q of opponents){if(q.finish||elapsed<0)continue; const t=clamp((now-q.received)/1000,0,.08);q.x+=Math.sin(q.yaw)*q.v*t;q.z-=Math.cos(q.yaw)*q.v*t;q.received=now}
- if(mode==='practice')opponents=opponents.map((_,i)=>bot(i+1,Math.max(0,elapsed)))
+ if(mode==='practice')opponents=opponents.map((_,i)=>bot(i+1,Math.max(0,elapsed),undefined,levels[level]?.pace))
  if(running()&&(mode==='hunt'||elapsed>=0)){
  if(mode==='hunt'){
   traffic.step(p,dt,gfx.world,input)
@@ -309,7 +349,7 @@ function tick(now){
  }
  if(mode==='practice'&&p.s>=length){finish=elapsed;result()}
  }
- if(mode==='live'&&now-packet>=36){send({type:'drive',x:p.x,z:p.z,yaw:p.yaw,v:p.v});packet=now}
+ if(mode==='live'&&now-packet>=36){send({type:'drive',x:p.x,z:p.z,yaw:p.yaw,v:p.v,boosting:p.boosting});packet=now}
  if(!running())return
  if(drag==null)look*=Math.exp(-dt*6)
  gfx.draw(p,opponents,dt,look,snap,mode==='hunt'?traffic.cars:null,climate);snap=false

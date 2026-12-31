@@ -2,7 +2,7 @@
 
 ## Play
 
-Open **Breakwater.html** directly for the package hunt or choose **Online Race → Garage → Continue to lobby → Practice** to race five computer drivers. The standalone page includes all assets. Use a current desktop browser with WebGL 2 and hardware acceleration. There is no sign-in.
+Open **Breakwater.html** directly for the package hunt or choose **Race → Garage → Continue to lobby → Bot levels** or **Practice** to race five computer drivers. The standalone page includes all assets. Use a current desktop browser with WebGL 2 and hardware acceleration. There is no sign-in.
 
 **Start Breakwater.cmd** starts or reopens the local multiplayer server on Windows. Node.js 22 is recommended. Open http://127.0.0.1:8089/ if the browser does not open automatically. Keep the server running during play. The local URL and the standalone file have separate browser saves.
 
@@ -10,8 +10,18 @@ Open **Breakwater.html** directly for the package hunt or choose **Online Race �
 - **Garage** opens after you select either mode. Choose the balanced Vela GT, the high-speed Strada R, the agile Kestrel RS, or the quick-launch Canyon V8. Drag to rotate the preview. Select a car with the arrows or its name and press Enter to continue. Your browser remembers the car and finish. Unlock Sea Glass by finishing a package hunt and switch between that paint and the factory colour in the garage.
 - **City traffic** runs during the package hunt. Sedans, SUVs and vans use the wharf, city streets and coastal circuit. They slow for turns, other vehicles and the player. Collisions transfer speed between cars. Glancing hits let you slide by. Traffic can move aside and return to its lane. Reverse or steer clear after a hard impact. R resets your car.
 - **Open World** gives you 12 cases in any order. Read the clue and match it to the map and scenery. Drive within 3.2 metres to collect a case. Each pickup saves in this browser. The first clue points to door three in Breakwater, Mesa Arch in Red Canyon or Lake View in Frost Valley. The other 11 vary. Find them all to unlock Sea Glass paint. You can start a fresh hunt from the pause menu.
-- **Race** is one lap of the selected circuit. Follow the yellow route. Cars can pass through each other. Going off the road slows and redirects the car. Cross the line after a full circuit to finish. Practice pauses when you open the menu. A live race continues.
+- **Race** is one lap of the selected circuit. Follow the yellow route. Cars can pass through each other. Going off the road slows and redirects the car. Cross the line after a full circuit to finish. Bot levels and Practice pause when you open the menu. A live race continues.
 - **Public match** pairs drivers in the same world on this server and starts automatically after a second driver joins. If you are still alone after 10 seconds, the server starts a race with five bots. Private rooms remain human-only and use the host’s world. In a **private room**, share the five-character code with other players on the same server and use Start race. Rooms hold 2–6 players.
+
+## Bot levels and upgrades
+
+Choose **Race**, select a car and world, then continue to the lobby. **Bot levels** has six races per world, from Rookie through Champion, each against five computer drivers. Place in the top three for the first two levels, top two for the next two and first for the last two. Meeting the target unlocks the next level and records your best qualifying time. Practice, public matches and private rooms are separate from level progress.
+
+Start with 300 CR. Every bot level finish pays 100 CR, including retries. First clears earn an extra 200 to 700 CR depending on the level. In **Upgrades**, select a part to buy its next tier for 300, 600 or 900 CR. Each engine tier adds 6 km/h and 5 acceleration points. Handling adds 4 steering points per tier. Nitro adds one second per tier to the original four-second tank.
+
+Hold **Shift** or **RB** while accelerating above 15 km/h to boost. On touchscreens hold the nitro meter. Nitro raises your speed limit by 45 km/h. After 2.5 seconds without boosting the tank refills as you drive. If you empty it, wait for at least one second of charge. Resetting the car preserves the remaining charge.
+
+Credits are shared across cars and worlds. Installed parts stay on the selected car and apply to all races, including multiplayer. Open World uses stock performance and has no nitro. The browser saves credits, upgrades and level records locally.
 
 ## Time and weather
 
@@ -19,7 +29,7 @@ A complete day takes four minutes of driving. New drives begin at 15:30. The ope
 
 Breakwater gets rain and wet asphalt, Red Canyon gets blowing dust, and Frost Valley gets snow with a light covering on the road. Clouds and haze move in before each weather front. These effects change visibility and lighting. The handling of each car stays consistent.
 
-Open the pause menu in Open World or Practice to advance the clock or change the weather. Time continues after you resume. Weather cycles through Auto, the local weather effect and Clear. Each new drive starts with Auto. Live matches use synchronized conditions and disable manual overrides.
+Open the pause menu in Open World, Bot levels or Practice to advance the clock or change the weather. Time continues after you resume. Weather cycles through Auto, the local weather effect and Clear. Each new drive starts with Auto. Live matches use synchronized conditions and disable manual overrides.
 
 ## Controls
 
@@ -29,6 +39,7 @@ Open the pause menu in Open World or Practice to advance the clock or change the
 | Brake and reverse | S or Down | LT |
 | Steer | A / D or Left / Right | Left stick or D-pad |
 | Handbrake | Space | A |
+| Nitro while accelerating in a race | Shift | RB |
 | Reset car | R | X |
 | World map | M | Y |
 | Next clue | Q | B |

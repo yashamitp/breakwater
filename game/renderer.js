@@ -1,4 +1,4 @@
-import {T,kit,paint} from './mesh.js'
+import {T,kit,paint,surface} from './mesh.js'
 import {tile} from './textures.js'
 import {validModel,finishColor} from './models.mjs'
 import {atmosphere} from './weather.js'
@@ -28,6 +28,30 @@ export function graphics(canvas){
  // Each driver gets independent paint and brake lights, while the geometry,
  // textures and wheel assemblies are reused for every instance of a model.
  const cars=[],templates=[],slots=colors.map(()=>[])
+ // A shared translucent exhaust texture is only drawn when a driver is boosting.
+ const flame=surface(128,64,(ctx,w,h)=>{
+  ctx.scale(w,h/2)
+  const g=ctx.createRadialGradient(0,1,0,0,1,1)
+  g.addColorStop(0,'white');g.addColorStop(.22,'#b9faff')
+  g.addColorStop(.46,'#028dffbb');g.addColorStop(1,'#0035ff00')
+  ctx.fillStyle=g;ctx.fillRect(0,0,1,2)
+ },false)
+ const jetMat=new T.MeshBasicMaterial({map:flame,transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide})
+ jetMat.forceSinglePass=true
+ const jetGeo=new T.PlaneGeometry(1,.24).translate(.5,0,0).rotateY(-Math.PI/2)
+ function exhaust(group,id){
+  const jets=new T.Group()
+  jets.position.set(0,id?.29:.302,[2.29,2.443,2.173,2.503][id])
+  for(const side of [-1,1]){
+   const jet=new T.Mesh(jetGeo,jetMat)
+   jet.position.x=side*[.588,.312,.628,.70][id]
+   jet.scale.y=id===1||id===3?1.4:1
+   jets.add(jet)
+  }
+  group.add(jets)
+  return jets
+ }
+ let boostView=0
  function useCar(i,driver){
   const id=validModel(driver.model)
   if(!slots[i][id]){
@@ -44,7 +68,7 @@ export function graphics(canvas){
     a.children.forEach((child,n)=>link(child,b.children[n]))
    }
    link(source.group,group)
-   slots[i][id]={group,body:nodes.get(source.body),model:id,lacquer:materials.get(source.lacquer),
+   slots[i][id]={group,jets:exhaust(group,id),body:nodes.get(source.body),model:id,lacquer:materials.get(source.lacquer),
     red:materials.get(source.red),glow:materials.get(source.glow),
     wheels:source.wheels.map(w=>({...w,pivot:nodes.get(w.pivot),tire:nodes.get(w.tire)}))}
    scene.add(group)
@@ -118,6 +142,8 @@ export function graphics(canvas){
  obj.body.rotation.x=-(p.shock||0)*.043
  obj.body.rotation.z=(p.steer||0)*Math.min(.038,Math.abs(p.v)*.0018)
  obj.red.color.set(p.brake?0xff4920:0xf91708)
+ obj.jets.visible=!!p.boosting
+ if(p.boosting)obj.jets.scale.z=.87+.12*sin(performance.now()*.067)
  obj.glow.opacity=p.brake?1:.58
  for(let {pivot,tire,d,front} of obj.wheels){
   pivot.rotation.y=front?-(p.steer||0)*.36:0
@@ -185,7 +211,8 @@ export function graphics(canvas){
  const d=6.14+Math.min(2.85,Math.max(0,1.48-camera.aspect)*2.75)
  const speed=Math.abs(p.v)
  zoom+=(speed-zoom)*(1-Math.exp(-dt*3))
- camera.fov=48+zoom*.098+(camera.aspect<1?13:0)
+ boostView=snap?0:boostView+((p.boosting?1:0)-boostView)*(1-Math.exp(-dt*5))
+ camera.fov=48+boostView*5+zoom*.098+(camera.aspect<1?13:0)
  camera.updateProjectionMatrix()
  // Intersect the actual camera arm with nearby walls, including the space
  // between the eye and target. Ease out behind the car after clearing a wall.
