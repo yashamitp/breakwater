@@ -1,5 +1,7 @@
 # Breakwater
 
+**[Play Breakwater in your browser](https://breakwater-mu.vercel.app/)**
+
 ## Play
 
 Open **Breakwater.html** directly for the package hunt or choose **Race → Garage → Continue to lobby → Bot levels** or **Practice** to race five computer drivers. The standalone page includes all assets. Use a current desktop browser with WebGL 2 and hardware acceleration. There is no sign-in.
