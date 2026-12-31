@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "esbuild": "^0.25.12",
+    "three": "^0.180.0",
+    "ws": "^8.23.4"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test game/rules.test.mjs game/match.test.mjs"
+  },
+  "type": "module"
+}

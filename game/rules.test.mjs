@@ -1,0 +1,263 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {newHunt,rng,sites,shore,start,at,length,nearest,stepProgress} from './route.mjs'
+import {drive,driver,bot} from './drive.mjs'
+test('Each hunt has 12 distinct reachable sites, a known first clue and all areas',()=>{
+ const used=new Set()
+ for(let i=0;i<150;i++){
+ const {ids}=newHunt(rng(i))
+ assert.equal(new Set(ids).size,12)
+ assert.equal(ids[0],4)
+ for(const id of ids){
+ const q=sites[id]
+ assert(q.x>shore(q.z)+3)
+ assert(q.hint)
+ used.add(id)
+ }
+ for(let j=0;j<3;j++)assert.equal(ids.filter(k=>Math.floor(k/12)===j).length,4)
+ }
+ assert.equal(used.size,36)
+})
+test('A full lap crosses the start seam, rejects shortcuts and progresses in order',()=>{
+ let s=-3
+ for(let d=0;d<=length+5;d+=5){
+ const p=at(d,2)
+ s=stepProgress(s,p.x,p.z)
+ assert(Math.abs(d-s)<.3)
+ }
+ assert(s>=length)
+ const q=at(300)
+ assert.equal(stepProgress(0,q.x,q.z),0)
+ assert.equal(stepProgress(0,0,0),0)
+})
+test('Driver can steer the entire circuit with real controls',()=>{
+ const p=driver(start(4),-17)
+ for(let i=0;i<13000&&p.s<length;i++){
+ let t=at(p.s+13+Math.abs(p.v)*.34)
+ let a=Math.atan2(t.x-p.x,p.z-t.z)-p.yaw
+ let delta=Math.atan2(Math.sin(a),Math.cos(a))-p.steer*.107
+ drive(p,{left:delta<-.025,right:delta>.025,gas:true,stop:false,drift:false},.01,true)
+ assert(nearest(p.x,p.z).distance<7.4)
+ }
+ assert(p.s>=length)
+})
+test('AI grid and times are distinct',()=>{
+ let grid=new Set([4].map(i=>JSON.stringify(start(i))))
+ for(let i=1;i<=5;i++){
+ const p=bot(i,0)
+ for(const v of grid){const q=JSON.parse(v);assert(Math.hypot(p.x-q.x,p.z-q.z)>3)}
+ grid.add(JSON.stringify(p))
+ assert(bot(i,180).finish)
+ }
+})
+
+import {models,validModel} from './models.mjs'
+import {resolveBuildings} from './collision.mjs'
+import {createTraffic} from './traffic.mjs'
+
+test('A close pass past container corners stays clear for all four models',()=>{
+ const container={x:-230,z:123,w:1.75,d:6}
+ for(let model=0;model<models.length;model++){
+  const p=driver({model,x:-227.3,z:130,yaw:Math.PI/4})
+  p.v=25
+  const before={...p}
+  resolveBuildings(p,[container])
+  assert.deepEqual(p,before)
+  // Sweep both sides of the stack with just five centimetres to spare.
+  for(const d of [-1,1]){
+   const x=container.x+d*(container.w+models[model].halfWidth+.05)
+   const q=driver({x,z:134,model,yaw:0})
+   q.v=20
+   for(let i=0;i<100;i++){
+    drive(q,{gas:true,left:false,right:false,stop:false,drift:false},.01,false,{solids:[container],obstacles:[]})
+    assert.equal(q.x,x)
+    assert(q.v>20)
+   }
+   assert(q.z<114)
+  }
+  Object.assign(p,{x:-230,z:130,yaw:0})
+  resolveBuildings(p,[container])
+  assert(p.z>=129+models[model].halfLength-.06)
+  assert.equal(p.v,0)
+ }
+})
+test('Model choice changes performance and invalid ids fall back to the coupe',()=>{
+ assert.equal(validModel(20),0)
+ assert.equal(validModel('3'),0)
+ const times=models.map((m,model)=>{
+  const p=driver({...start(0),model})
+  drive(p,{gas:true,left:false,right:false,stop:false,drift:false},.01,true)
+  return p.v
+ })
+ assert.equal(new Set(times).size,models.length)
+ assert.equal(Math.max(...times),times[3])
+})
+test('Traffic stays in motion, turns around the warehouse row and yields to a parked player',()=>{
+ const traffic=createTraffic(),lead=traffic.cars[1]
+ const player={x:lead.x+Math.sin(lead.yaw)*14,z:lead.z-Math.cos(lead.yaw)*14}
+ const initial={...player}
+ for(let i=0;i<80;i++)traffic.step(player,.05)
+ assert.deepEqual(player,initial)
+ assert(lead.v<1)
+ player.x=-300;player.z=429
+ for(let i=0;i<1200;i++){
+  traffic.step(player,.05)
+  for(let j=0;j<traffic.cars.length;j++){
+   const c=traffic.cars[j]
+   for(let k=0;k<j;k++){
+    const q=traffic.cars[k]
+    assert((q.x-c.x)**2+(q.z-c.z)**2>3.5**2,'traffic queue overlap')
+   }
+   assert(Number.isFinite(c.x+c.z+c.yaw))
+   assert(c.x< -281||c.x> -239||c.z<131||c.z>423)
+   assert(c.v>=0&&c.v<=24)
+  }
+ }
+ assert(traffic.cars.filter(c=>c.v>2).length>traffic.cars.length*.75)
+})
+
+import {roadSurface,selectWorld,circuits} from './route.mjs'
+import {contact,fleet} from './traffic-contact.mjs'
+const accelerate={gas:true,stop:false,drift:false,left:false,right:false}
+const open={solids:[],obstacles:[]}
+
+test('High speed head-on impacts brake both drivers, then traffic yields without phasing through',()=>{
+ for(let model=0;model<4;model++)for(let style=0;style<3;style++){
+  const t=createTraffic(),b=t.cars[1]
+  b.style=style
+  t.cars.splice(0,t.cars.length,b)
+  const p=driver({x:b.x,z:b.z+10,yaw:0,model})
+  p.v=53
+  let shock=0,slowest=60
+  for(let i=0;i<42;i++){
+   t.step(p,.1,open,accelerate)
+   shock=Math.max(shock,p.shock)
+   slowest=Math.min(slowest,Math.abs(p.v))
+   assert(!contact(p,b))
+   if(Math.abs(b.z-p.z)<2)assert(Math.abs(b.x-p.x)>1.8)
+  }
+  assert(shock>.4&&slowest<10)
+  assert(p.z<b.z-10&&p.v>10)
+ }
+})
+
+test('No phantom side hit, with a real scrape preserving tangential speed',()=>{
+ for(let gap of [.055,-.09]){
+  const t=createTraffic(),b=t.cars[1]
+  t.cars.splice(0,t.cars.length,b)
+  const p=driver({x:b.x+fleet[b.style].w+.99+gap,z:b.z,yaw:0})
+  const x=p.x
+  p.v=30
+  t.step(p,.01,open,accelerate)
+  assert(!contact(p,b))
+  assert(p.v>29)
+  if(gap>0)assert.equal(p.x,x)
+  else assert(b.ox<0)
+ }
+})
+
+test('A broadside crash against a container leaves room to reverse',()=>{
+ const t=createTraffic(),b=t.cars[1]
+ t.cars.splice(0,t.cars.length,b)
+ const p=driver({x:b.x-10,z:b.z+2,yaw:Math.PI/2,model:1})
+ p.v=55
+ const wall={x:b.x+3,z:b.z,w:1.75,d:6}
+ const world={solids:[wall],obstacles:[]}
+ let shock=0
+ for(let i=0;i<70;i++){
+  t.step(p,.04,world,i<18?accelerate:{...accelerate,gas:false,stop:true})
+  shock=Math.max(shock,p.shock)
+  assert((contact(p,b)?.depth||0)<.01)
+  assert(p.x<wall.x-wall.w-2)
+ }
+ assert(shock>.5&&p.v< -8&&p.x<b.x-10)
+})
+
+test('Street and circuit shoulders blend support height and resistance in both directions',()=>{
+ for(let side of [-1,1])for(let track of [false,true]){
+  let prev
+  for(let i=0;i<=200;i++){
+   const a=side*(i-100)*.06
+   const next=roadSurface(track?0:141.4+a,-200,track?8.1+a:70)
+   if(prev){
+    assert(Math.abs(next.lift-prev.lift)<.006)
+    assert(Math.abs(next.dirt-prev.dirt)<.02)
+   }
+   prev=next
+  }
+  assert.equal(prev.dirt,side>0?1:0)
+ }
+ const p=driver({x:135,z:-200,yaw:Math.PI/2})
+ p.v=52
+ for(let i=0;i<65;i++){
+  const before=p.v
+  drive(p,accelerate,.01,false,open)
+  assert(Math.abs(before-p.v)<.16)
+ }
+ assert(p.dirt>.85)
+})
+
+test('Each world has a continuous, driveable circuit and valid package locations',()=>{
+ try{
+  for(let id=0;id<circuits.length;id++){
+   selectWorld(id)
+   assert.equal(sites.length,36)
+   assert.equal(length,circuits[id].length)
+   const hunt=newHunt(rng(222))
+   assert.equal(hunt.ids[0],[4,28,24][id])
+   assert.equal(new Set(hunt.ids).size,12)
+   for(let model=0;model<4;model++){
+    const p=driver({...start(4),model},-17)
+    for(let i=0;i<14000&&p.s<length;i++){
+     const target=at(p.s+13+Math.abs(p.v)*.34)
+     const a=Math.atan2(target.x-p.x,p.z-target.z)-p.yaw
+     const steer=Math.atan2(Math.sin(a),Math.cos(a))-p.steer*.107
+     drive(p,{...accelerate,left:steer<-.025,right:steer>.025},.01,true)
+    }
+    assert(p.s>=length)
+   }
+  }
+ }finally{selectWorld(0)}
+})
+
+import {conditions,nextTime,weatherNames,daySeconds} from './climate.mjs'
+
+test('Dusk, midnight, dawn and noon repeat over a full cycle',()=>{
+ let seconds=0
+ for(const hour of [18,22,6,12,18,22]){
+  seconds=nextTime(seconds)
+  const c=conditions(0,seconds)
+  assert.equal(c.hour,hour)
+  if(hour===12)assert(c.day===1&&c.lights===0)
+  if(hour===22)assert(c.day===0&&c.lights===1&&c.beams===1)
+  if(hour===6||hour===18)assert(c.twilight>.93)
+ }
+ for(let t=0;t<daySeconds;t+=.5){
+  const a=conditions(1,t),b=conditions(1,t+daySeconds)
+  assert(Math.abs(a.day-b.day)<1e-10)
+  assert(Math.abs(a.lights-b.lights)<1e-10)
+ }
+})
+test('Weather fronts, surface drying and lighting match the selected world',()=>{
+ for(let id=0;id<3;id++){
+  const forced=conditions(id,0,1),clear=conditions(id,0,2)
+  assert.equal(forced.label,weatherNames[id])
+  assert.equal(forced.wet,id===0?1:0)
+  assert.equal(forced.snow,id===2?1:0)
+  assert.equal(clear.label,'Clear')
+  assert.equal(clear.beams,0)
+  let peak=0,drying=false,prev=conditions(id,0)
+  for(let i=1;i<1440;i++){
+   const c=conditions(id,i/10)
+   peak=Math.max(peak,c.storm)
+   if(c.storm<.01&&c.wet+c.snow>.3)drying=true
+   for(let k of ['storm','cover','wet','snow','day','lights','beams']){
+    assert(c[k]>=0&&c[k]<=1)
+    assert(Math.abs(c[k]-prev[k])<.025)
+   }
+   prev=c
+  }
+  assert(peak>.9)
+  assert.equal(drying,id!==1)
+ }
+})

@@ -1,0 +1,325 @@
+import {conditions,nextTime,weatherNames} from './climate.mjs'
+import {createTraffic} from './traffic.mjs'
+import {models,validModel} from './models.mjs'
+import {preload} from './textures.js'
+import {createUI} from './ui.js'
+import {graphics} from './renderer.js'
+import {map} from './map.js'
+import {driver,drive,bot} from './drive.mjs'
+import {worldId,selectWorld,destinations,sites,spawn,newHunt,length,at,start,clamp,nearest} from './route.mjs'
+try{selectWorld(Number(localStorage.getItem('bw-world')))}catch{}
+const saveKey=()=>worldId?'bw-hunt-'+worldId:'breakwater-save-1'
+const canvas=document.querySelector('#world'),ui=createUI(action),keys=new Set()
+let gfx,view,mode='',p=driver(spawn),opponents=[],hunt=load(),quality='Auto',sound=true
+let deadline=0,ws,myId,startTime=0,elapsed=0,last=0,stamp=0,packet=0,look=0,drag=null,snap=true,finish=null,gamepadOld=[],saveFail=false
+let skyTime=0,weatherMode=0,climate=conditions(worldId,0)
+let traffic,selected=0,seaGlass=!!hunt.reward,garageMode,rotation=0
+try{
+ selected=validModel(Number(localStorage.getItem('bw-car')))
+ seaGlass=seaGlass&&localStorage.getItem('bw-paint')!=='stock'
+}catch{}
+function changeWorld(id){
+ if(worldId===id)return
+ save()
+ const reward=hunt.reward
+ selectWorld(id)
+ hunt=load()
+ hunt.reward=!!(reward||hunt.reward)
+ if(hunt.reward)save()
+ traffic=null;p=driver(hunt.pos||spawn)
+ gfx.switchWorld()
+ try{localStorage.setItem('bw-world',worldId)}catch{}
+}
+function garage(kind,index=selected){
+ garageMode=kind;selected=(index+models.length)%models.length
+ screen('garage',{mode:kind,index:selected,models,reward:hunt.reward,seaGlass})
+ gfx.preview(selected,seaGlass,rotation)
+}
+function selectVehicle(){
+ p.model=selected;p.seaGlass=seaGlass
+}
+const online=location.protocol.startsWith('http')
+const running=()=>view==='race'||view==='hunt'
+const send=m=>{if(ws?.readyState===1)ws.send(JSON.stringify(m))}
+function load(){
+ try{
+ const h=JSON.parse(localStorage.getItem(saveKey()))
+ if(h?.ids?.length===12&&h.ids.every(i=>sites[i])&&Array.isArray(h.found)&&h.ids[h.index]!=null)return h
+ }catch{}
+ return newHunt()
+}
+function save(){
+ try{localStorage.setItem(saveKey(),JSON.stringify(hunt))}catch{saveFail=true}
+}
+function screen(v,data={}){
+ view=v;keys.clear();drag=null;look=0
+ ui.show(v,data)
+ if(v==='map')map(ui.map,p,true,false,[])
+ if(!running())engineAudio(0,true)
+}
+let audio,volume,motor
+function initAudio(){
+ if(!sound||!window.AudioContext)return
+ if(audio){audio.resume().catch(()=>{});return}
+ audio=new AudioContext()
+ volume=audio.createGain();volume.gain.value=0;volume.connect(audio.destination)
+ let filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=380;filter.connect(volume)
+ motor=audio.createOscillator();motor.type='sawtooth';motor.connect(filter);motor.start()
+ let sub=audio.createOscillator();sub.type='triangle';sub.frequency.value=52;sub.connect(filter);sub.start()
+}
+function engineAudio(v,off=false){
+ if(!audio)return
+ volume.gain.setTargetAtTime(off||!sound?0:.033+Math.min(.026,v*.0008),audio.currentTime,.08)
+ motor.frequency.setTargetAtTime(49+v*2.3+(v%11)*6,audio.currentTime,.09)
+}
+function disconnect(){
+ if(ws){ws.onclose=ws.onmessage=ws.onerror=null;ws.close();ws=null}
+}
+function lobby(message=''){
+ disconnect();mode='';screen('lobby',{online,message})
+}
+function connect(type,code){
+ disconnect()
+ const socket=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
+ socket.onopen=()=>send({type,code,world:worldId,model:selected,seaGlass})
+ socket.onerror=()=>lobby('Unable to connect to the race server.')
+ socket.onclose=()=>lobby('Connection closed. Rejoin a match to race again.')
+ socket.onmessage=e=>{
+ let m=JSON.parse(e.data)
+ if(m.type==='error')return lobby(m.message)
+ if(m.type==='waiting'){changeWorld(m.world??0);deadline=performance.now()+m.wait;myId=m.id;screen('waiting',m)}
+ if(m.type==='start'){begin('live',m.i,m.delay);if(m.bots)ui.toast(destinations[worldId].race+'   ·   5 bot opponents')}
+ if(m.type==='state'&&mode==='live'){
+ const previousTimes=opponents.map(q=>q.finish).join()
+ opponents=m.players.filter(q=>q.id!==myId).map(q=>({...q,received:performance.now()}))
+ const me=m.players.find(q=>q.id===myId)
+ if(!me)return
+ if(finish){if(previousTimes!==opponents.map(q=>q.finish).join())result();return}
+ let delta=m.elapsed-elapsed
+ if(Math.abs(delta)>.14)startTime=performance.now()-m.elapsed*1000
+ if(me.finish&&!finish){
+ finish=me.finish;result()
+ }else if(m.elapsed>0&&Math.abs(p.s-me.s)>26){Object.assign(p,me);snap=true}
+ }
+ }
+}
+function updateCases(){
+ gfx.world.cases.forEach((obj,i)=>obj.visible=mode==='hunt'&&hunt.ids.includes(i)&&!hunt.found.includes(i))
+}
+function begin(kind,slot=0,delay=3300){
+ if(kind==='practice')slot=4
+ skyTime=kind==='hunt'?hunt.skyTime||0:0
+ weatherMode=0
+ climate=conditions(worldId,skyTime)
+ mode=kind;elapsed=-delay/1000;finish=null;opponents=[]
+ p=kind==='hunt'?driver(hunt.pos||spawn):driver(start(slot),-7*Math.floor(slot/2)-3)
+ if(kind==='hunt'&&hunt.found.length===12)return result()
+ selectVehicle()
+ if(kind==='hunt')traffic??=createTraffic()
+ updateCases();snap=true;startTime=performance.now()+delay
+ if(kind==='practice')opponents=Array.from({length:5},(_,i)=>bot(i+1,0))
+ screen(kind==='hunt'?'hunt':'race',data())
+ if(kind==='hunt')ui.toast(saveFail?'Saving unavailable in this browser':matchMedia('(pointer:coarse)').matches?'Use the pedals and arrows. Tap the clue to change it.':'WASD to drive   ·   M map   ·   Q change clue')
+}
+let generation=0
+async function prepare(fn){
+ const token=++generation
+ if(!gfx){
+ screen('loading')
+ await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+ if(token!==generation)return
+ try{
+ await preload
+ gfx=graphics(canvas)
+
+ }catch(err){console.error(err);screen('error',{message:'3D graphics could not start. Enable WebGL 2 and hardware acceleration in your browser. '+err.message});return}
+ }
+ if(token===generation)fn()
+}
+function abandon(){
+ if(mode==='hunt'&&hunt.found.length<12){hunt.pos={x:p.x,z:p.z,yaw:p.yaw};save()}
+ disconnect();mode='';opponents=[];p=driver(hunt.pos||spawn);generation++;screen('menu')
+}
+function pauseScreen(){
+ screen('pause',{live:mode==='live',hunt:mode==='hunt',quality,clock:climate.clock,weather:['Auto',weatherNames[worldId],'Clear'][weatherMode]})
+}
+function adjustSky(id){
+ if(mode==='live'||!mode)return
+ if(id==='clock')skyTime=nextTime(skyTime)
+ else weatherMode=(weatherMode+1)%3
+ climate=conditions(worldId,skyTime,weatherMode)
+ if(mode==='hunt')hunt.skyTime=skyTime
+ snap=true
+ if(view==='pause'){
+  gfx.draw(p,opponents,0,0,true,mode==='hunt'?traffic.cars:null,climate)
+  pauseScreen()
+ }else ui.toast(id==='clock'?'Time   ·   '+climate.clock:'Weather   ·   '+['Auto',weatherNames[worldId],'Clear'][weatherMode])
+}
+function pause(){
+ if(mode==='practice')elapsed=(performance.now()-startTime)/1000
+ pauseScreen()
+}
+function reset(){
+ if(mode==='hunt'){
+ const n=nearest(p.x,p.z)
+ p=driver(n.distance<45?at(n.s):spawn)
+ }else p=driver(at(p.s),p.s)
+ selectVehicle();snap=true;look=0
+}
+function resume(){
+ if(!mode)return action('hunt')
+ if(mode==='practice')startTime=performance.now()-elapsed*1000
+ screen(mode==='hunt'?'hunt':'race',data())
+}
+function cycle(){
+ if(hunt.found.length===12)return
+ do{hunt.index=(hunt.index+1)%12}while(hunt.found.includes(hunt.ids[hunt.index]))
+ save();ui.hud(data())
+}
+function action(id,arg){
+ if(id==='sound'){sound=!sound;if(sound)initAudio();engineAudio(0,true);return}
+ initAudio()
+ switch(id){
+ case 'lobby':case 'hunt':
+  rotation=0
+  return prepare(()=>garage(id==='lobby'?'race':'hunt'))
+ case 'world':changeWorld(arg);return garage(garageMode)
+ case 'prevCar':return garage(garageMode,selected-1)
+ case 'nextCar':return garage(garageMode,selected+1)
+ case 'selectCar':return garage(garageMode,validModel(arg))
+ case 'paint':seaGlass=hunt.reward&&!seaGlass;return garage(garageMode)
+ case 'confirmCar':
+  try{
+   localStorage.setItem('bw-car',String(selected))
+   if(hunt.reward)localStorage.setItem('bw-paint',seaGlass?'glass':'stock')
+  }catch{}
+  return garageMode==='race'?lobby():begin('hunt')
+ case 'menu':return abandon()
+ case 'practice':return prepare(()=>begin('practice'))
+
+ case 'private':case 'public':case 'join':return prepare(()=>connect(id,arg))
+ case 'start':return send({type:'start'})
+ case 'map':if(!mode)p=driver(hunt.pos||spawn);return screen('map',data())
+ case 'pause':return pause()
+ case 'resume':return resume()
+ case 'reset':reset();return resume()
+ case 'clock':case 'weather':return adjustSky(id)
+ case 'quality':quality=({Auto:'High',High:'Low',Low:'Auto'})[quality];gfx.adjust(quality);pauseScreen();return
+ case 'again':if(mode==='live')return lobby();if(mode==='practice')return begin('practice')
+ case 'new':hunt={...newHunt(),reward:hunt.reward};save();return begin('hunt')
+ case 'next':return cycle()
+ }
+}
+const fmt=s=>{let n=Math.max(0,Math.floor(s*1000));return String(Math.floor(n/60000)).padStart(2,'0')+':'+String(Math.floor(n/1000)%60).padStart(2,'0')+'.'+String(n%1000).padStart(3,'0')}
+function ranking(){
+ return [{name:'You',s:p.s,finish},...opponents].sort((a,b)=>(a.finish||Infinity)-(b.finish||Infinity)||b.s-a.s)
+}
+function result(){
+ if(mode==='hunt'){
+ if(!hunt.reward)seaGlass=true
+ hunt.reward=true;save()
+ screen('result',{hunt:true,title:worldId?destinations[worldId].name+' cleared':'Bay cleared',message:'All 12 packages collected. Sea Glass paint unlocked for your next drive.',rows:[]})
+ }else{
+ const ranks=ranking(),place=ranks.findIndex(q=>q.name==='You')+1
+ screen('result',{title:place===1?'You won':'Finished '+place+' / '+ranks.length,message:destinations[worldId].race+'   ·   '+fmt(finish),rows:ranks.map((q,i)=>(i+1)+'   '+q.name+'   '+(q.finish?fmt(q.finish):'Racing'))})
+ if(opponents.every(q=>q.finish))disconnect()
+ }
+}
+function data(){
+ let v=Math.abs(p.v),race=mode==='practice'||mode==='live'
+ return {conditions:climate.clock+'   /   '+climate.label,speed:v*3.6,gear:p.v<-.1?'R':String(Math.min(6,1+Math.floor(v/10.5))),position:ranking().findIndex(q=>q.name==='You')+1,total:opponents.length+1,progress:clamp(Math.floor(p.s/length*100),0,100),time:fmt(elapsed),clue:hunt.found.length===12?'All cases recovered.':sites[hunt.ids[hunt.index]].hint,clueNumber:hunt.index+1,found:hunt.found.length,center:race?(elapsed<0?String(Math.ceil(-elapsed)):elapsed<.95?'GO':Math.cos(p.yaw-at(p.s).yaw)<-.3?'Wrong way':''):''}
+}
+function checkFind(){
+ for(const id of hunt.ids){
+ const q=sites[id]
+ if(!hunt.found.includes(id)&&Math.hypot(q.x-p.x,q.z-p.z)<=3.2){
+ hunt.found.push(id);gfx.world.cases[id].visible=false
+ hunt.pos={x:p.x,z:p.z,yaw:p.yaw};save()
+ if(hunt.found.length===12)return result()
+ if(id===hunt.ids[hunt.index])cycle()
+ ui.toast('Package recovered   •   '+hunt.found.length+' / 12');return
+ }
+ }
+}
+function shortcut(code){
+ if(running()||view==='pause'){
+  if(code==='KeyN')adjustSky('clock')
+  if(code==='KeyV')adjustSky('weather')
+ }
+ if(code==='Escape'){
+ if(running())pause()
+ else if(view==='pause'||view==='map')resume()
+ else abandon()
+ }
+ if(code==='KeyM'&&(view==='hunt'||view==='menu'||view==='map'))action(view==='map'?'resume':'map')
+ if(code==='KeyQ'&&(view==='hunt'||view==='map'))cycle()
+ if(code==='KeyR'&&running())reset()
+}
+window.addEventListener('keydown',e=>{
+ if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.code!=='Escape'||e.ctrlKey||e.altKey||e.metaKey)return
+ if(view==='garage'&&['ArrowLeft','ArrowRight','Enter'].includes(e.code)){
+  e.preventDefault()
+  if(!e.repeat)action(e.code==='ArrowLeft'?'prevCar':e.code==='ArrowRight'?'nextCar':'confirmCar')
+  return
+ }
+ if(running()&&['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()
+ if(!e.repeat)shortcut(e.code)
+ keys.add(e.code)
+})
+window.addEventListener('keyup',e=>keys.delete(e.code))
+window.addEventListener('blur',()=>{keys.clear();if(running()&&mode!=='live')pause()})
+canvas.addEventListener('pointerdown',e=>{if(running()||view==='garage'){canvas.setPointerCapture(e.pointerId);drag=e.clientX}})
+canvas.addEventListener('pointermove',e=>{if(drag==null)return
+ if(view==='garage'){rotation+=(e.clientX-drag)*7/innerWidth;drag=e.clientX}
+ else look=(drag-e.clientX)*6/innerWidth})
+canvas.addEventListener('lostpointercapture',()=>drag=null)
+function controls(){
+ const pad=navigator.getGamepads?.()[0],axis=pad?.axes[0]||0
+ const down=(k,a,b)=>keys.has(k)||keys.has(a)||ui.keys.has(k)||!!pad?.buttons[b]?.pressed
+ if(pad){
+ for(let [b,k] of [[9,'Escape'],[2,'KeyR'],[3,'KeyM'],[1,'KeyQ']]){
+ let hit=pad.buttons[b]?.pressed;if(hit&&!gamepadOld[b])shortcut(k);gamepadOld[b]=hit
+ }}
+ return {gas:down('KeyW','ArrowUp',7),stop:down('KeyS','ArrowDown',6),left:down('KeyA','ArrowLeft',14)||axis<-.18,right:down('KeyD','ArrowRight',15)||axis>.18,drift:down('Space','Space',0)}
+}
+function tick(now){
+ requestAnimationFrame(tick)
+ let dt=Math.min(.1,(now-last)*.001);last=now
+ if(view==='garage')return gfx.preview(selected,seaGlass,rotation)
+ if(view==='waiting'){
+ const timer=document.getElementById('matchTimer')
+ const seconds=String(Math.max(0,Math.ceil((deadline-now)/1000)))
+ if(timer&&timer.textContent!==seconds)timer.textContent=seconds
+ }
+ if(!gfx||!running()&&!(mode==='live'&&view==='pause'))return
+ const input=controls()
+ if(mode!=='hunt')elapsed=(now-startTime)/1000
+ skyTime=mode==='live'?Math.max(0,elapsed):skyTime+dt
+ if(mode==='hunt')hunt.skyTime=skyTime
+ climate=conditions(worldId,skyTime,weatherMode)
+ if(mode==='live')for(let q of opponents){if(q.finish||elapsed<0)continue; const t=clamp((now-q.received)/1000,0,.08);q.x+=Math.sin(q.yaw)*q.v*t;q.z-=Math.cos(q.yaw)*q.v*t;q.received=now}
+ if(mode==='practice')opponents=opponents.map((_,i)=>bot(i+1,Math.max(0,elapsed)))
+ if(running()&&(mode==='hunt'||elapsed>=0)){
+ if(mode==='hunt'){
+  traffic.step(p,dt,gfx.world,input)
+  checkFind()
+ }else{
+  const steps=Math.max(1,Math.ceil(dt*100))
+  for(let i=0;i<steps;i++)drive(p,input,dt/steps,true,gfx.world)
+ }
+ if(mode==='practice'&&p.s>=length){finish=elapsed;result()}
+ }
+ if(mode==='live'&&now-packet>=36){send({type:'drive',x:p.x,z:p.z,yaw:p.yaw,v:p.v});packet=now}
+ if(!running())return
+ if(drag==null)look*=Math.exp(-dt*6)
+ gfx.draw(p,opponents,dt,look,snap,mode==='hunt'?traffic.cars:null,climate);snap=false
+ if(now-stamp>56){
+ stamp=now;ui.hud(data());map(ui.map,p,false,mode!=='hunt',opponents)
+ engineAudio(Math.abs(p.v))
+ }
+}
+window.addEventListener('pagehide',()=>{if(mode==='hunt')abandon()})
+if(TEST)window.bw={action,get at(){return at},sites,drive,driver,sky(t,w=0){skyTime=t;weatherMode=w;snap=true},get state(){return {p,opponents,hunt,view,gfx,mode,elapsed,traffic,climate}},move(q){Object.assign(p,q);snap=true},setTime(t){startTime=performance.now()-t*1000}}
+screen('menu')
+requestAnimationFrame(tick)
+

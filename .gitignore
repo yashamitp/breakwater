@@ -1,0 +1,15 @@
+/node_modules/
+/output/
+/tmp/
+/Breakwater-preview.html
+/draft/*
+!/draft/image-prompts.md
+/mockups/*
+!/mockups/breakwater/
+/mockups/breakwater/*
+!/mockups/breakwater/assets/
+/mockups/breakwater/assets/*
+!/mockups/breakwater/assets/menu.png
+.env
+.env.*
+*.log
