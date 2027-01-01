@@ -79,6 +79,7 @@ function save(){
 }
 function screen(v,data={}){
  view=v;keys.clear();drag=null;look=0
+ if((v==='pause'||v==='result')&&!data.hunt)data.course=p.course
  ui.show(v,data)
  if(v==='map')map(ui.map,p,true,false,[])
  if(!running())engineAudio(0,true)
@@ -383,7 +384,8 @@ function shortcut(code){
  if(code==='KeyR'&&running())reset()
 }
 window.addEventListener('keydown',e=>{
- if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.code!=='Escape'||e.ctrlKey||e.altKey||e.metaKey)return
+ if(e.defaultPrevented||e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.code!=='Escape'||e.ctrlKey||e.altKey||e.metaKey)return
+ if(view==='garage'&&e.code==='Enter'&&e.target.tagName==='BUTTON')return
  if(view==='garage'&&['ArrowLeft','ArrowRight','Enter'].includes(e.code)){
   e.preventDefault()
   if(editing){if(!e.repeat&&e.code==='Enter')action('applyStyle');return}
