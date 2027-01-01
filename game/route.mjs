@@ -61,6 +61,37 @@ export const circuits=[
  circuit([[-130,50],[-151,-44],[-251,-149],[-263,-272],[-182,-356],[-157,-464],[-54,-500],[21,-398],[124,-378],[228,-474],[366,-495],[458,-411],[362,-283],[405,-195],[515,-119],[482,12],[382,79],[397,196],[516,307],[496,438],[383,500],[225,459],[70,499],[-70,477],[-130,400],[-130,222]]),
  circuit([[-130,50],[-115,-65],[-173,-161],[-158,-276],[-206,-394],[-118,-489],[28,-481],[151,-510],[283,-457],[339,-342],[464,-293],[492,-189],[413,-86],[389,-7],[511,116],[476,238],[393,305],[414,420],[337,488],[224,505],[95,461],[-70,477],[-130,400],[-130,222]])
 ]
+
+// Gates are sixteenths of the world road. Race distance is measured from the
+// start gantry in the direction of travel, independent of the road's seam.
+const stages={
+ 0:[1,5,1],1:[7,2,-1],2:[5,12,1],3:[13,4,-1],4:[8,3,1],5:[4,6,-1],
+ practice:[11,1,1],drift:[2,7,-1],ghost:[0,15,1],public:[14,10,1],private:[9,11,-1]
+}
+const districts=[
+ ['Coast Road','Bay View','Cliffs','Overlook','North Point','Pine Ridge','Summit','East Bluff','Switchbacks','Highlands','East Bend','Headland','South Hill','Promenade','Marina','Wharf'],
+ ['Rim Road','Dry Gulch','Sandstone','Mesa Arch','West Butte','High Desert','Rim Trail','Red Rock','Quarry','Dry Wash','East Fork','Badlands','South Mesa','Dunes','Depot','Landing'],
+ ['Lake Road','Lake View','Snowfield','North Peak','Icefall','Silver Fir','Glacier','East Peak','Timberline','Ice Bend','Snow Bank','Lookout','South Pass','Lodge','Lakefront','Pier']
+]
+export function courseFor(world,key){
+ const road=circuits[world],lap=road.length
+ const [from,to,dir]=stages[key]
+ const origin=lap*from/16,distance=lap*((dir*(to-from)+16)%16)/16
+ function point(s,off=0){
+  const p=road.at(origin+s*dir,off*dir)
+  if(dir<0)p.yaw+=Math.PI
+  p.s=s
+  return p
+ }
+ function progress(previous,q){
+  let delta=dir*(q.s-origin)-previous
+  delta-=Math.round(delta/lap)*lap
+  return q.distance<11&&Math.abs(delta)<30?previous+delta:previous
+ }
+ const start=i=>point(-7*Math.floor(i/2)-3,i%2?2.45:-2.45)
+ return {key,dir,origin,length:distance,at:point,start,progress,nearest:road.nearest,
+  name:districts[world][from]+' → '+districts[world][to],km:(distance/1000).toFixed(2)+' km'}
+}
 export let worldId=0
 export let {at,track,nearest,stepProgress,length,start}=circuits[0]
 export const colors=[0xf7660b,0xc9d1da,0x1657ae,0xa51d20,0x188279,0xf5ae19]

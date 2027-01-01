@@ -32,7 +32,7 @@ export function drive(p,input,dt,race,world){
  p.yaw+=p.steer*yawRate*dt
  p.x+=p.v*dt*Math.sin(p.yaw-p.slip)
  p.z-=p.v*dt*Math.cos(p.yaw-p.slip)
- if(!race){
+ if(!race||p.shock||p.kx||p.kz){
   p.x+=p.kx*dt;p.z+=p.kz*dt
   const damping=Math.exp(-6*dt)
   p.kx*=damping;p.kz*=damping;p.shock*=damping
@@ -42,13 +42,14 @@ export function drive(p,input,dt,race,world){
  p.scraped=Math.abs(next.off)>7.22
  if(p.scraped){
  const q=at(next.s,Math.sign(next.off)*7.2)
+ if(p.course?.dir<0)q.yaw+=Math.PI
  p.x=q.x;p.z=q.z
  const a=Math.atan2(Math.sin(p.yaw-q.yaw),Math.cos(p.yaw-q.yaw))
  p.v*=Math.exp(-dt*3.5)
  p.yaw-=a*(1-Math.exp(-dt*6))
  }
- p.s=stepProgress(p.s,p.x,p.z)
- if(p.s< -28)Object.assign(p,driver(at(0),0))
+ p.s=p.course?p.course.progress(p.s,next):stepProgress(p.s,p.x,p.z)
+ if(p.s< -28)Object.assign(p,driver(p.course?p.course.at(0):at(0),0))
  }else constrain(p,world,null,next,near,dt)
 }
 export function constrain(p,world,dimensions,next=nearest(p.x,p.z),near=next,dt=0){

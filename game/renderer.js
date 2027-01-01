@@ -243,10 +243,7 @@ export function graphics(canvas){
  for(let i=1;i<slots.length;i++){
  const mob=others[i-1]
  const dx=mob?.x-p.x,dz=mob?.z-p.z
- const along=dx*sin(angle)-dz*cos(angle),lateral=Math.abs(dx*cos(angle)+dz*sin(angle))
- // Ghost cars can overlap. Clear the camera corridor during a pass.
- const blocking=along<-.12&&along>-10&&lateral<3.35||Math.abs(along)<3.99&&lateral<1.94
- if(!mob||mob.ghost||mob.finish||dx*dx+dz*dz>250000||blocking){if(cars[i])cars[i].group.visible=false}
+ if(!mob||mob.ghost||dx*dx+dz*dz>250000){if(cars[i])cars[i].group.visible=false}
  else position(useCar(i,mob),mob,dt)
  }
  const wanted=p.yaw+look
@@ -270,15 +267,20 @@ export function graphics(canvas){
   if(entry>0&&entry<limit&&entry<=Math.min(a+rx,c+rz))limit=entry
  }
  // Pull the chase camera above a following vehicle instead of hiding it.
- if(streets)for(const q of streets){
+ let lift=0
+ for(const q of streets||others){
+  if(q.ghost)continue
   const dx=q.x-p.x,dz=q.z-p.z,behind=dz*cos(angle)-dx*sin(angle)
   if(behind<1||behind>d+4)continue
   const side=Math.abs(dx*cos(angle)+dz*sin(angle))
-  if(side<2.65)limit=Math.min(limit,Math.max(2.7,behind-2.6)+Math.max(0,side-1)*2.3)
+  if(!streets){
+   // Keep the entire player car framed when a rival arrives from behind.
+   lift=Math.max(lift,clamp((3-side)/1.55,0,1)*clamp((d+4-behind)/4,0,1)*clamp((behind-1)/2,0,1))
+  }else if(side<2.65)limit=Math.min(limit,Math.max(2.7,behind-2.6)+Math.max(0,side-1)*2.3)
  }
  arm=snap?limit:Math.min(limit,arm+(d-arm)*(1-Math.exp(-dt*5)))
  const x=p.x-sx*arm,z=p.z-sz*arm,near=1-arm/d
- eye.set(x,y+2.01+clamp(altitude(x,z)-y,-.5,.64)+near*2.35,z)
+ eye.set(x,y+2.01+clamp(altitude(x,z)-y,-.5,.64)+near*2.35+lift*1.45,z)
  if(snap)camera.position.copy(eye)
  else{camera.position.x=x;camera.position.z=z;camera.position.y+=(eye.y-camera.position.y)*(1-Math.exp(-dt*16))}
  const forward=3.44*(1-near)**2

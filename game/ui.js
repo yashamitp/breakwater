@@ -1,3 +1,4 @@
+import {courseFor} from './route.mjs'
 import {ranks,medals,driftTargets} from './events.mjs'
 import {paints,alloys,stripes} from './models.mjs'
 import {levels,parts,prices} from './race.mjs'
@@ -250,7 +251,19 @@ const style = `
  & .tier i.fitted{background:var(--sun)}
  & .panel .buy{color:var(--sun);white-space:nowrap}
  & .panel .bar:hover:not(:disabled) .buy{color:inherit}
- & .panel .stage{padding:.65em 1em;gap:1em}
+ & .panel .stage{padding:.55em .9em;gap:.7em}
+ & .panel .stage .outline{width:3em;height:3em;flex:none}
+ & .panel .stage .name{font-size:.87em}
+ & .panel .stage small{letter-spacing:0;font-size:.78em}
+ & .route-note{display:flex;align-items:center;justify-content:space-between;gap:1em;font-weight:700;color:#ffc936}
+ & .leg{display:flex;align-items:center;justify-content:space-between;width:calc(100% - 1.6vw);background:#051524e6;padding:.48em 1em;gap:1em;font-size:clamp(11px,1vw,20px);font-weight:650}
+ & .leg b{font-variant-numeric:tabular-nums;color:var(--sun)}
+ @media(max-width:410px){
+  & .panel .stage{padding:.5em;gap:.5em}
+  & .panel .stage .outline{width:2.3em;height:2.3em}
+  & .panel .stage .icon{display:none}
+  & .leg{font-size:10px}
+ }
  & .panel .stage .num{font-size:1.6em}
  & .stage small{font-size:.82em;letter-spacing:.03em}
  & .stage:disabled,& .panel .part:disabled{opacity:.72}
@@ -371,6 +384,10 @@ const style = `
  }
  @media (orientation:landscape) and (max-height:440px) and (hover:none){
   & .hud{top:10px}
+  & .leg{font-size:10px;padding-block:3px}
+  & .event-info{padding-block:3px}
+  & .hud .nitro{min-height:35px;padding-block:4px}
+  @media(max-height:355px){& .leg{display:none}}
   & .touch{bottom:8px}
   & .touch button{height:50px}
   & .touch button[data-key=KeyW]{height:62px}
@@ -508,7 +525,7 @@ export function createUI(action) {
       </nav>
     </section>`
   }
-  function driving(hunt,level,mode) {
+  function driving(hunt,level,mode,course) {
     const solo=mode==='ghost'||mode==='drift',event=mode==='ghost'?'Ghost race':'Drift run'
     return `<section class="raceview">
       <div class="hud">
@@ -521,6 +538,7 @@ export function createUI(action) {
           <div><p class="label">Time</p><span class="num clock"><span data-bind="time"></span><small data-bind="frac"></small></span></div>
         </div>
         <div class="progress"><i></i></div>
+        <div class="leg"><span>${course.name}</span><b data-bind="remaining"></b></div>
         ${solo?`<div class="event-info label ${mode}" data-bind="info"></div>`:''}
         <button class="nitro label" data-key="ShiftLeft" aria-label="Hold for nitro">
           <span>Nitro &nbsp; <span data-bind="nitro"></span>%</span>
@@ -548,6 +566,26 @@ export function createUI(action) {
   const target=i=>levels[i].target===1?'Win':'Top '+levels[i].target
   const toLobby=`<button class="back action" data-action="raceMenu">${icon('prev')} Race lobby</button>`
   const stageLink=(i,label)=>`<button class="bar primary" data-action="level" data-index="${i}">${label}${icon('next')}</button>`
+  function routeNote(key){
+    const c=courseFor(worldId,key)
+    return `<div class="route-note"><span>${c.name}</span><span>${c.km}</span></div>`
+  }
+  function stage(d,i,name){
+    const c=courseFor(worldId,i)
+    const pts=Array.from({length:85},(_,n)=>c.at(c.length*n/84))
+    const path=pts.map(p=>Math.round(p.x)+','+Math.round(p.z)).join(' ')
+    const pin=(p,color)=>`<circle cx="${p.x}" cy="${p.z}" r="65" fill="${color}" stroke="#0a1724" stroke-width="22"/>`
+    return `<button class="bar stage ${i===d.next?'primary':''}" data-action="level" data-index="${i}" ${d.next>=0&&i>d.next?'disabled':''}>
+       <svg aria-hidden="true" class="outline" viewBox="-380 -600 1020 1200">
+        <polyline points="${path}" fill="none" stroke="currentColor" stroke-width="49" stroke-linecap="round" stroke-linejoin="round"/>
+        ${pin(pts[0],'#2cebd0')}${pin(pts.at(-1),'#ff6531')}
+       </svg>
+       <span class="tier"><span class="name">0${i+1} &nbsp; ${name} · ${target(i)}</span>
+         <small>${c.name}</small></span>
+       <span class="tier" style="flex-grow:0;text-align:right"><span class="name">${c.km}</span>
+        <small>${d.times[i]||(i===d.next?'Start':'Locked')}</small></span>
+    </button>`
+  }
   function render(view, d) {
     switch (view) {
       case 'menu':
@@ -584,7 +622,8 @@ export function createUI(action) {
         const ghost=view==='trial',limits=ghost?d.targets:driftTargets
         const best=ghost?d.time:d.drift
         return setup(raceTitle()+' &nbsp; / &nbsp; Solo',ghost?'Ghost race':'Drift run',`
-          <p>${ghost?(d.hasGhost?'Beat your fastest lap. The cyan car follows your best run. A positive gap means you’re ahead.':'Complete a timed lap to save your ghost. Race it here on your next run.'):'Steer and hold the handbrake above 33 km/h. Link slides within 1.75 seconds for up to 5× points. Hitting the edge breaks the chain.'}</p>
+          ${routeNote(ghost?'ghost':'drift')}
+          <p>${ghost?(d.hasGhost?'Beat your fastest time. The cyan car follows your best run. A positive gap means you’re ahead.':'Complete a timed run to save your ghost. Race it here on your next run.'):'Steer and hold the handbrake above 33 km/h. Link slides within 1.75 seconds for up to 5× points. Hitting the edge breaks the chain.'}</p>
           <div class="balance label"><span>Personal best</span><span>${best?(ghost?d.record:best+' pts'):'No result yet'}</span></div>
           <div class="stack">${limits.map((t,i)=>`<div class="record" style="--accent:${['#d09565','#d0deec','#ffcb38'][i]}"><span>${medals[i+1]} ${best&&(ghost?best<=t:best>=t)?'✓':''}</span><strong>${ghost?Math.floor(t/60)+':'+String(t%60).padStart(2,'0'):t+' pts'}</strong></div>`).join('')}</div>
           <p>Earn 100 XP and 200 CR for each new medal.</p>
@@ -593,11 +632,9 @@ export function createUI(action) {
       }
       case 'levels':
         return setup(raceTitle()+' &nbsp; / &nbsp; Solo','Bot levels',`
-          <p>Race five bots. Meet the target to advance. Earn 100 CR for every finish, plus a first clear bonus.</p>
+          <p>Race five bots. Meet the target to advance. Each route runs from the green dot to the orange dot.</p>
           <div class="stack">
-           ${levels.map(({name},i)=>`<button class="bar stage ${i===d.next?'primary':''}" data-action="level" data-index="${i}" ${d.next>=0&&i>d.next?'disabled':''}>
-            <span class="num">0${i+1}</span><span class="tier">${name}<small>${target(i)}</small></span>
-            <small>${d.times[i]|| (i===d.next?'Start':'Locked')}</small>${icon('next')}</button>`).join('')}
+           ${levels.map(({name},i)=>stage(d,i,name)).join('')}
           </div>
           ${button('tuning','Upgrades &nbsp; / &nbsp; '+d.credits+' CR')}
           ${toLobby}`)
@@ -645,6 +682,7 @@ export function createUI(action) {
       case 'waiting': {
         const ready = d.players?.length >= 2
         return setup(raceTitle(),d.code ? 'Private room' : 'Public match',`
+          ${routeNote(d.code?'private':'public')}
           ${d.code ? `<div class="code label">Room code <strong>${escape(d.code)}</strong></div>` : ''}
           <div class="label yellow">Drivers &nbsp; ${d.players?.length || 0} / 6</div>
           ${list(d.players,true)}
@@ -652,7 +690,7 @@ export function createUI(action) {
           ${d.host && (ready||d.code) ? button('start','Start race',true,!ready) : ''}
           ${back}`)
       }
-      case 'race': case 'hunt': return driving(view === 'hunt',d.level,d.mode)
+      case 'race': case 'hunt': return driving(view === 'hunt',d.level,d.mode,d.course)
       case 'map':
         return `<section class="cover sheet">
           <aside>

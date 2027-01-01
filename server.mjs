@@ -6,8 +6,8 @@ import {execFile} from 'node:child_process'
 import {randomInt} from 'node:crypto'
 import {validModel,styleOf} from './game/models.mjs'
 import {raceStats,boostSpeed} from './game/race.mjs'
-import {bot} from './game/drive.mjs'
-import {circuits,validWorld} from './game/route.mjs'
+import {grid,advanceRivals,solveGrid} from './game/rivals.mjs'
+import {courseFor,validWorld} from './game/route.mjs'
 const lan=process.argv.includes('--lan')
 const port=Number(process.env.PORT||(lan?8090:8089))
 const addresses=Object.values(networkInterfaces()).flat().filter(a=>a.family==='IPv4'&&!a.internal&&/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/.test(a.address))
@@ -27,19 +27,30 @@ function waiting(r){
 function begin(r){
  r.start=Date.now()+3800
  r.bots=r.public&&r.players.length===1
+ r.field=r.bots?grid(r.route):[]
+ r.simTime=0
  r.players.forEach((p,i)=>{
  if(r.bots)i=4
  Object.assign(p,r.route.start(i),{s:-7*Math.floor(i/2)-3,v:0,last:r.start,finish:null})
- send(p,{type:'start',bots:r.bots,id:p.id,delay:3800,i})
+ send(p,{type:'start',bots:r.bots,id:p.id,delay:3800,i,course:r.route.key})
  })
 }
 function snapshots(r){
  const elapsed=(Date.now()-r.start)/1000
- const players=r.players.map(({id,name,x,z,yaw,v,s,finish,model,seaGlass,style,boosting})=>({id,name,x,z,yaw,v,s,finish,model,seaGlass,style,boosting}))
- if(r.bots)for(let i=1;i<=5;i++){
-  const opponent=bot(i,Math.max(0,elapsed),r.route)
-  players.push({...opponent,id:6+i,name:'Bot '+i,v:elapsed<0?0:opponent.v})
+ if(elapsed>0){
+  if(r.bots){
+   // Integrate short steps so a fast pass cannot skip over an entire car.
+   const remaining=elapsed-r.simTime
+   const count=Math.min(60,Math.ceil(remaining*100))
+   for(let i=0;i<count;i++){
+    r.simTime+=remaining/count
+    advanceRivals(r.field,r.route,remaining/count,r.simTime)
+    solveGrid(r.players[0],r.field,r.route)
+   }
+  }else solveGrid(null,r.players,r.route)
  }
+ const players=r.players.map(({id,name,x,z,yaw,v,s,finish,model,seaGlass,style,boosting})=>({id,name,x,z,yaw,v,s,finish,model,seaGlass,style,boosting}))
+ for(const car of r.field)players.push({...car,name:'Bot '+(car.id-6)})
  for(let p of r.players)send(p,{type:'state',players,elapsed})
 }
 ws.on('connection',socket=>{
@@ -64,7 +75,7 @@ ws.on('connection',socket=>{
  if(!r){
  let code
  do{code=randomInt(36**4,36**5).toString(36).toUpperCase()}while(rooms.has(code))
- r={code,world,route:circuits[world],public:m.type==='public',players:[]};rooms.set(code,r)
+ r={code,world,route:courseFor(world,m.type),public:m.type==='public',players:[]};rooms.set(code,r)
  }}
  p.style=styleOf(m.style)
  p.model=validModel(m.model);p.seaGlass=m.seaGlass===true
@@ -80,13 +91,16 @@ ws.on('connection',socket=>{
  }
  if(m.type!=='drive'||now<r.start||p.finish)return
  if(![m.x,m.z,m.yaw,m.v].every(Number.isFinite)||m.v< -12||m.v>p.maxSpeed+.01)return
- const {nearest,length,stepProgress}=r.route
+ const {nearest,length,progress}=r.route
  const q=nearest(m.x,m.z),dt=Math.min(.55,(now-p.last)/1000)
  if(q.distance>9.1||Math.hypot(m.x-p.x,m.z-p.z)>(p.maxSpeed+4)*dt+7)return
- const s=stepProgress(p.s,m.x,m.z)
- if(s===p.s&&Math.abs(q.s-p.s)>31&&Math.abs(q.s-p.s)<length-31)return
+ const s=progress(p.s,q)
+ if(s===p.s){
+  const here=r.route.at(p.s)
+  if(Math.hypot(here.x-m.x,here.z-m.z)>15)return
+ }
  if(s>(now-r.start)*(p.maxSpeed+1)/1000+4)return
- Object.assign(p,{x:m.x,z:m.z,yaw:m.yaw,v:m.v,boosting:m.boosting===true,last:now,s})
+ Object.assign(p,{x:m.x,z:m.z,yaw:m.yaw,v:m.v,kx:0,kz:0,boosting:m.boosting===true,last:now,s})
  if(p.s>=length){p.finish=(now-r.start)/1000;snapshots(r)}
  })
  socket.on('close',()=>{

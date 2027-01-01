@@ -123,7 +123,10 @@ const arrow=printed('❯','#ffc11c','#151719',false,1),leftArrow=printed('❮','
 function roadside(s,offset,m,w,h){
  const p=at(s,offset),y=altitude(p.x,p.z)
  pole(steel,p.x,y+1.38,p.z,.077,2.8)
+ const back=m===arrow?leftArrow:m===leftArrow?arrow:m
+ m.side=back.side=T.FrontSide
  panel(m,p.x-.125*sin(p.yaw),y+2.48,p.z+.125*cos(p.yaw),w,h,-p.yaw)
+ panel(back,p.x+.125*sin(p.yaw),y+2.48,p.z-.125*cos(p.yaw),w,h,PI-p.yaw)
 }
 const railMat=new T.MeshPhongMaterial({color:0xaeb4b8,shininess:34,specular:0x666057})
 const marker=new T.MeshBasicMaterial({color:0xffb12b})
@@ -154,10 +157,52 @@ for(let s=31;s<584;s+=4){
  box(concrete,(a.x+b.x)/2,(y+y2)/2+.464,(a.z+b.z)/2,.37,.86,Math.hypot(a.x-b.x,a.z-b.z)-.025,yaw,Math.atan2(y2-y,4))
  box(0xb1a698,(a.x+b.x)/2,(y+y2)/2+.181,(a.z+b.z)/2,.68,.32,Math.hypot(a.x-b.x,a.z-b.z),yaw,Math.atan2(y2-y,4))
 }
-const gate=printed(destinations[worldId].race.toUpperCase(),'#0a1b28','#ffcb38',true,8)
-for(let d of [-1,1])box(black,-130+d*8.66,3.7,50,.51,7.4,.58)
-panel(gate,-130,6.7,50,18,2.1)
-for(let i=0;i<30;i++)for(let j=0;j<3;j++)box((i+j)%2?black:white,-137.25+i/2,.157,50+j*.5,.5,.017,.5)
+// Both gantries and their road markings move with the event.
+function gantry(label,finish){
+ const group=new T.Group(),frame=kit(group,1e6)
+ const sign=printed(label,finish?'#ffcb38':'#092235',finish?'#071420':'#ffffff',true,8)
+ for(const d of [-1,1]){
+  frame.box(black,d*8.65,3.15,0,.4,9,.45)
+  frame.box(yellow,d*8.65,2.15,0,.45,1.2,.5)
+ }
+ frame.box(black,0,6.65,0,17.8,2.3,.33)
+ frame.panel(sign,0,6.65,.19,17.6,2.1)
+ // Fit the stripes to the actual road surface separately from the upright arch.
+ const rows=finish?3:1,geometry=new T.PlaneGeometry(15,rows*.5,30,rows)
+ const map=surface(480,16*rows,g=>{
+  for(let i=0;i<30;i++)for(let j=0;j<rows;j++){
+   g.fillStyle=finish&&(i+j)%2?'#12171c':'#ffffff'
+   g.fillRect(i*16,j*16,16,16)
+  }
+ },false)
+ const stripe=new T.Mesh(geometry,paint(0xffffff,{map,side:T.DoubleSide}))
+ stripe.rotation.x=-PI/2
+ group.stripe=stripe
+ group.add(stripe)
+ frame.flush(false)
+ scene.add(group)
+ return group
+}
+const launch=gantry('S T A R T',false),goal=gantry('F I N I S H',true)
+function setCourse(course){
+ launch.visible=goal.visible=!!course
+ if(!course)return
+ for(const gate of [launch,goal]){
+  const s=gate===launch?0:course.length
+  const p=course.at(s),y=altitude(p.x,p.z)
+  gate.position.set(p.x,y,p.z)
+  gate.rotation.y=-p.yaw
+  const geo=gate.stripe.geometry,vertices=geo.attributes.position
+  for(let i=0;i<vertices.count;i++){
+   const u=vertices.getX(i),v=vertices.getY(i)
+   const x=p.x+u*cos(p.yaw)+v*sin(p.yaw),z=p.z+u*sin(p.yaw)-v*cos(p.yaw)
+   vertices.setZ(i,altitude(x,z)-y+.175)
+  }
+  vertices.needsUpdate=true
+  geo.computeBoundingSphere()
+ }
+}
+setCourse(null)
 function boat(x,z){
  let a=rand()*1.6
  box(0x304456,x,-.98,z,4.8,1.56,12)
@@ -389,6 +434,6 @@ const cases=sites.map(({x,z},i)=>{
  const obj=proto.clone();obj.position.set(x,altitude(x,z)+(i<12?.051:.137),z);obj.visible=false;scene.add(obj);return obj
 })
 const palette={sun:sun.color.clone(),power:sun.intensity,sky:fill.color.clone(),ground:fill.groundColor.clone(),fog:root.fog.color.clone(),mist:root.fog.density}
-return {sun,dome,time,solids,cases,obstacles,city,dispose,air,fill,lamps,palette,leaves}
+return {setCourse,sun,dome,time,solids,cases,obstacles,city,dispose,air,fill,lamps,palette,leaves}
 }
 

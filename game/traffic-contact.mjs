@@ -10,7 +10,9 @@ export const fleet=[
  {w:1.013,l:2.53,h:2.21,belt:1.174,axle:1.572,r:.356,mass:1.45}
 ]
 const bodies=models.map(m=>({w:m.halfWidth-.014,l:m.halfLength,mass:1}))
-const body=q=>q.style==null?bodies[q.model]||bodies[0]:fleet[q.style]
+// Traffic uses a numeric body type. Player paint options are an array.
+const isTraffic=q=>Number.isInteger(q.style)
+const body=q=>!isTraffic(q)?bodies[q.model]||bodies[0]:fleet[q.style]
 
 // Minimum translation on the two axes of each body. Return a normal pointing
 // from b to a. Most pairs are discarded by centre distance before this call.
@@ -37,13 +39,13 @@ export function contact(a,b){
 
 function shift(c,x,z){
  c.x+=x;c.z+=z
- if(c.style!=null){c.ox+=x;c.oz+=z}
+ if(isTraffic(c)){c.ox+=x;c.oz+=z}
 }
 function limitBody(q,world){
  if(!world)return
  const x=q.x,z=q.z
  constrain(q,world,body(q))
- if(q.style!=null){
+ if(isTraffic(q)){
   q.ox+=q.x-x;q.oz+=q.z-z
  }
  // Remove the component of the rebound still driving into a wall.
@@ -57,7 +59,7 @@ function limitBody(q,world){
 function impulse(q,x,z){
  const s=sin(q.yaw-q.slip),c=-cos(q.yaw-q.slip)
  const forward=x*s+z*c
- const next=clamp(q.v+forward,q.style==null?-10:0,q.style==null?60:28)
+ const next=clamp(q.v+forward,!isTraffic(q)?-10:0,!isTraffic(q)?60:28)
  const gain=next-q.v
  q.v=next
  q.kx=clamp(q.kx+x-s*gain,-9,9)
@@ -67,7 +69,7 @@ function resolve(a,b,world){
  const hit=contact(a,b)
  if(!hit)return false
  const {nx,nz,depth}=hit
- const player=a.style==null
+ const player=!isTraffic(a)
  const va=(a.v*sin(a.yaw-a.slip)+a.kx)*nx+(-a.v*cos(a.yaw-a.slip)+a.kz)*nz
  const vb=(b.v*sin(b.yaw)+b.kx)*nx+(-b.v*cos(b.yaw)+b.kz)*nz
  const closing=vb-va

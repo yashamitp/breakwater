@@ -46,6 +46,11 @@ export function profile(saved,worlds){
   return Number.isFinite(value)&&value>0?value:0
  })
  return {
+  honors:Array.from({length:worlds},(_,i)=>['ghost','drift'].reduce((o,k)=>{
+   const n=saved?.honors?.[i]?.[k]
+   o[k]=Number.isInteger(n)&&n>=0&&n<=3?n:0
+   return o
+  },{})),
   times:records('times'),drift:records('drift'),
   looks:models.map((_,id)=>styleOf(saved?.looks?.[id])),
   credits:Number.isSafeInteger(saved?.credits)&&saved.credits>=0?saved.credits:300,
@@ -54,7 +59,7 @@ export function profile(saved,worlds){
    let open=true
    return levels.map((_,i)=>{
     const t=saved?.best?.[w]?.[i]
-    open=open&&Number.isFinite(t)&&t>0
+    open=open&&(t===true||Number.isFinite(t)&&t>0)
     return open?t:null
    })
   })
@@ -77,7 +82,7 @@ export function award(save,world,i,place,time){
  if(!unlocked(best,i)||!Number.isFinite(time)||time<=0)return
  const passed=place<=levels[i].target
  const first=passed&&!best[i]
- if(passed)best[i]=Math.min(best[i]||Infinity,time)
+ if(passed)best[i]=Math.min(typeof best[i]==='number'?best[i]:Infinity,time)
  const earned=100+(first?200+100*i:0)
  save.credits+=earned
  return {earned,passed,first}

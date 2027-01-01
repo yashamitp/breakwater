@@ -337,6 +337,86 @@ test('Nitro drains on throttle, eases off above normal speed and recharges while
 })
 import {capture,recorder,playback,sample,standings,driftRun,scoreDrift,finishEvent,breakChain,timeTargets,medalCount} from './events.mjs'
 
+import {courseFor} from './route.mjs'
+import {grid,advanceRivals,solveGrid} from './rivals.mjs'
+import {migrateLaps} from './events.mjs'
+
+test('All stages have distinct grids and goals, continuous signed progress and no shortcuts',()=>{
+ for(let w=0;w<3;w++){
+  const starts=new Set(),ends=new Set()
+  let last=0
+  for(const key of [0,1,2,3,4,5,'practice','drift','ghost','public','private']){
+   const c=courseFor(w,key),finish=c.at(c.length)
+   starts.add(c.origin)
+   ends.add([Math.round(finish.x),Math.round(finish.z)].join())
+   if(typeof key==='number'){assert(c.length>last);last=c.length}
+   const first=c.start(4)
+   assert.equal(first.s,-17)
+   assert.equal(c.progress(-17,c.nearest(finish.x,finish.z)),-17)
+   let progress=-17
+   for(let d=-17;d<c.length+8;d+=8){
+    const q=c.at(d)
+    progress=c.progress(progress,c.nearest(q.x,q.z))
+    assert(Math.abs(progress-d)<.3)
+   }
+   assert(progress>=c.length)
+  }
+  assert.equal(starts.size,11)
+  assert.equal(ends.size,11)
+ }
+})
+
+test('Barrier assists face the direction of a reverse stage',()=>{
+ selectWorld(0)
+ const c=courseFor(0,3)
+ for(const side of [-1,1]){
+  const q=c.at(100,side*7.5),p=driver({...q,course:c},100)
+  for(let i=0;i<150;i++)drive(p,accelerate,.01,true)
+  assert(Math.cos(p.yaw-c.at(p.s).yaw)>.8)
+  assert(p.s>103)
+ }
+})
+
+test('Rivals transfer speed, yield after a bump and stay separated against a rail',()=>{
+ const c=courseFor(0,0)
+ for(let side of [-1,1]){
+  const a=driver({...c.at(10,side*7.16),course:c,style:[3,1,2],model:1},10)
+  const b=grid(c)[0]
+  Object.assign(b,c.at(10,side*5.4),{lane:side*5.4})
+  solveGrid(a,[b],c)
+  assert((contact(a,b)?.depth||0)<.02)
+  assert(Math.abs(c.nearest(a.x,a.z).off)<7.23)
+ }
+ const p=driver({...c.at(0),course:c,style:[2,1,3]},0),bot=grid(c)[0]
+ Object.assign(bot,c.at(4.3),{lane:0,v:10})
+ p.v=45
+ solveGrid(p,[bot],c)
+ assert(p.v<45&&bot.v>10&&bot.hold>0)
+ for(let i=1;i<=105;i++){
+  drive(p,accelerate,.01,true)
+  advanceRivals([bot],c,.01,i*.01)
+  solveGrid(p,[bot],c)
+  assert((contact(p,bot)?.depth||0)<.02)
+ }
+ assert(p.s>12&&Math.abs(bot.lane)>1)
+ const ghost={...p,ghost:true}
+ solveGrid(p,[ghost],c)
+ assert.equal(p.x,ghost.x)
+})
+test('Old circuit medals, levels, credits and paint survive without importing incompatible lap records',()=>{
+ const save=profile({times:[67],drift:[1600],credits:400,best:[[61]],looks:[[2,1,3]]},3)
+ const xp=standings(save,circuits).xp
+ migrateLaps(save,circuits)
+ const restored=profile(JSON.parse(JSON.stringify(save)),3)
+ assert.equal(standings(restored,circuits).xp,xp)
+ assert.equal(restored.times[0],0)
+ assert.equal(restored.credits,400)
+ assert.deepEqual(restored.looks[0],[2,1,3])
+ assert(unlocked(restored.best[0],1))
+ assert.equal(award(restored,0,0,1,25).earned,100)
+ assert.equal(restored.best[0][0],25)
+})
+
 test('Drift scoring rewards linked forward slides only and breaks on a scrape or reset',()=>{
  const run=driftRun(),p={v:26,s:0,slip:0}
  function advance(n){

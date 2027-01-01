@@ -16,13 +16,21 @@ export function standings(save,circuits){
  let xp=0
  const worlds=circuits.map(({length},w)=>{
   const clears=save.best[w].filter(Boolean).length
-  const drift=medalCount(save.drift[w],driftTargets)
-  const ghost=medalCount(save.times[w],timeTargets(length),true)
+  const drift=Math.max(save.honors[w].drift,medalCount(save.drift[w],driftTargets))
+  const ghost=Math.max(save.honors[w].ghost,medalCount(save.times[w],timeTargets(length),true))
   xp+=(clears+drift+ghost)*100
   return {clears,drift,ghost}
  })
  const rank=ranks.findLastIndex(r=>xp>=r.xp)
  return {xp,rank,worlds}
+}
+// Old times were measured on a full lap. Carry over the rewards and clears
+// without treating an unrelated time or replay as a new stage record.
+export function migrateLaps(save,circuits){
+ save.honors=standings(save,circuits).worlds.map(({ghost,drift})=>({ghost,drift}))
+ save.times.fill(0);save.drift.fill(0)
+ for(const world of save.best)for(let i=0;i<world.length;i++)if(world[i])world[i]=true
+ return save
 }
 export function finishEvent(save,w,mode,value,circuits){
  const before=standings(save,circuits)

@@ -1,4 +1,5 @@
-import {standings,ranks as careerRanks,driftRun,scoreDrift,breakChain,capture,recorder,playback,sample,finishEvent,timeTargets,driftTargets,medals,medalCount} from './events.mjs'
+import {grid,advanceRivals,solveGrid} from './rivals.mjs'
+import {migrateLaps,standings,ranks as careerRanks,driftRun,scoreDrift,breakChain,capture,recorder,playback,sample,finishEvent,timeTargets,driftTargets,medals,medalCount} from './events.mjs'
 import {levels,profile,raceStats,unlocked,award,upgrade,prepareRace} from './race.mjs'
 import {conditions,nextTime,weatherNames} from './climate.mjs'
 import {createTraffic} from './traffic.mjs'
@@ -7,8 +8,8 @@ import {preload} from './textures.js'
 import {createUI} from './ui.js'
 import {graphics} from './renderer.js'
 import {map} from './map.js'
-import {driver,drive,bot} from './drive.mjs'
-import {circuits,worldId,selectWorld,destinations,sites,spawn,newHunt,length,at,start,clamp,nearest} from './route.mjs'
+import {driver,drive} from './drive.mjs'
+import {courseFor,circuits,worldId,selectWorld,destinations,sites,spawn,newHunt,at,clamp,nearest} from './route.mjs'
 try{selectWorld(Number(localStorage.getItem('bw-world')))}catch{}
 const saveKey=()=>worldId?'bw-hunt-'+worldId:'breakwater-save-1'
 const canvas=document.querySelector('#world'),ui=createUI(action),keys=new Set()
@@ -20,19 +21,24 @@ try{
  selected=validModel(Number(localStorage.getItem('bw-car')))
  seaGlass=seaGlass&&localStorage.getItem('bw-paint')!=='stock'
 }catch{}
-const raceKey='bw-racing-1'
-let savedRace,level=-1
-try{savedRace=JSON.parse(localStorage.getItem(raceKey))}catch{}
-const career=profile(savedRace,destinations.length)
+const raceKey='bw-racing-2'
+const trials=circuits.map((_,i)=>courseFor(i,'ghost'))
+let savedRace,legacy,level=-1
+try{
+ savedRace=JSON.parse(localStorage.getItem(raceKey))
+ if(!savedRace)legacy=JSON.parse(localStorage.getItem('bw-racing-1'))
+}catch{}
+const career=profile(savedRace||legacy,destinations.length)
+if(legacy)migrateLaps(career,circuits)
 let run,tape,replay,editing=false,draft,initialGlass
 const solo=()=>mode==='drift'||mode==='ghost'
 const style=()=>editing?draft:career.looks[selected]
-const replayKey=()=> 'bw-ghost-'+worldId
+const replayKey=()=> 'bw-stage-ghost-'+worldId
 function bestGhost(){
  try{return playback(JSON.parse(localStorage.getItem(replayKey())),career.times[worldId])}catch{return null}
 }
 function progress(){
- return standings(career,circuits)
+ return standings(career,trials)
 }
 const tuned=id=>raceStats(id,career.builds[id])
 function saveCareer(){
@@ -103,8 +109,8 @@ function raceMenu(view,message=''){
  disconnect();mode='';level=-1
  const best=career.best[worldId]
  screen(view,{message,career:progress(),drift:career.drift[worldId],time:career.times[worldId],
-  record:fmt(career.times[worldId]),targets:timeTargets(length),hasGhost:view==='trial'&&!!bestGhost(),credits:career.credits,car:tuned(selected),build:career.builds[selected],
-  times:best.map(t=>t?fmt(t):''),next:best.indexOf(null)})
+  record:fmt(career.times[worldId]),targets:timeTargets(trials[worldId].length),hasGhost:view==='trial'&&!!bestGhost(),credits:career.credits,car:tuned(selected),build:career.builds[selected],
+  times:best.map(t=>t===true?'Cleared':t?fmt(t):''),next:best.indexOf(null)})
 }
 function connect(type,code){
  disconnect()
@@ -116,7 +122,7 @@ function connect(type,code){
  let m=JSON.parse(e.data)
  if(m.type==='error')return lobby(m.message)
  if(m.type==='waiting'){changeWorld(m.world??0);deadline=performance.now()+m.wait;myId=m.id;screen('waiting',m)}
- if(m.type==='start'){begin('live',m.i,m.delay);if(m.bots)ui.toast(destinations[worldId].race+'   ·   5 bot opponents')}
+ if(m.type==='start'){begin('live',m.i,m.delay,m.course);if(m.bots)ui.toast(destinations[worldId].race+'   ·   5 bot opponents')}
  if(m.type==='state'&&mode==='live'){
  const previousTimes=opponents.map(q=>q.finish).join()
  opponents=m.players.filter(q=>q.id!==myId).map(q=>({...q,received:performance.now()}))
@@ -134,14 +140,17 @@ function connect(type,code){
 function updateCases(){
  gfx.world.cases.forEach((obj,i)=>obj.visible=mode==='hunt'&&hunt.ids.includes(i)&&!hunt.found.includes(i))
 }
-function begin(kind,slot=0,delay=3300){
+function begin(kind,slot=0,delay=3300,match){
  if(kind==='practice')slot=4
  else level=-1
  skyTime=kind==='hunt'?hunt.skyTime||0:0
  weatherMode=0
  climate=conditions(worldId,skyTime)
  mode=kind;elapsed=-delay/1000;finish=null;opponents=[]
- p=kind==='hunt'?driver(hunt.pos||spawn):driver(start(slot),-7*Math.floor(slot/2)-3)
+ const course=kind==='hunt'?null:courseFor(worldId,match??(level>=0?level:kind))
+ gfx.world.setCourse(course)
+ p=course?driver(course.start(slot),-7*Math.floor(slot/2)-3):driver(hunt.pos||spawn)
+ p.course=course
  if(kind==='hunt'&&hunt.found.length===12)return result()
  selectVehicle()
  if(kind==='hunt')traffic??=createTraffic()
@@ -156,7 +165,7 @@ function begin(kind,slot=0,delay=3300){
   gfx.prepareGhost(replay.car.model)
  }
  updateCases();snap=true;startTime=performance.now()+delay
- if(kind==='practice')opponents=Array.from({length:5},(_,i)=>bot(i+1,0))
+ if(kind==='practice')opponents=grid(course,levels[level]?.pace)
  screen(kind==='hunt'?'hunt':'race',data())
  if(kind==='hunt')ui.toast(saveFail?'Saving unavailable in this browser':matchMedia('(pointer:coarse)').matches?'Use the pedals and arrows. Tap the clue to change it.':'WASD to drive   ·   M map   ·   Q change clue')
 }
@@ -205,7 +214,7 @@ function reset(){
  if(mode==='hunt'){
  const n=nearest(p.x,p.z)
  p=driver(n.distance<45?at(n.s):spawn)
- }else Object.assign(p,driver(at(p.s),p.s),{boosting:false})
+ }else Object.assign(p,driver(p.course.at(p.s),p.s),{boosting:false})
  selectVehicle();snap=true;look=0
 }
 function resume(){
@@ -289,9 +298,9 @@ function ranking(){
 function soloResult(){
  const timed=mode==='ghost',value=timed?finish:Math.floor(run.points)
  const before=progress()
- const {previous,improved,earned,xp,rank}=finishEvent(career,worldId,mode,value,circuits)
+ const {previous,improved,earned,xp,rank}=finishEvent(career,worldId,mode,value,trials)
  const score=timed?fmt(value):value+' pts'
- const medal=medals[medalCount(value,timed?timeTargets(length):driftTargets,timed)]
+ const medal=medals[medalCount(value,timed?timeTargets(p.course.length):driftTargets,timed)]
  let message=score+'   /   '+medal+'\n+'+earned+' CR   ·   +'+xp+' XP'
  if(rank>before.rank)message+='   ·   '+paints[7+rank][0]+' paint unlocked'
  if(timed&&improved){
@@ -302,9 +311,9 @@ function soloResult(){
  if(!saveCareer())message+='\nUnable to save progress.'
  const best=timed?career.times[worldId]:career.drift[worldId]
  const rows=['Personal best    '+(timed?fmt(best):best+' pts'),
-  timed?(previous?'Previous best    '+fmt(previous):'First timed lap'):'Peak combo    ×'+run.peak,
+  timed?(previous?'Previous best    '+fmt(previous):'First timed run'):'Peak combo    ×'+run.peak,
   careerRanks[rank].name+'    '+(before.xp+xp)+' XP']
- screen('result',{solo:true,message,rows,title:improved?'Personal best':timed?'Lap complete':'Drift complete'})
+ screen('result',{solo:true,message,rows,title:improved?'Personal best':timed?'Run complete':'Drift complete'})
 }
 function result(){
  if(solo())return soloResult()
@@ -315,7 +324,7 @@ function result(){
  }else{
  const ranks=ranking(),place=ranks.findIndex(q=>q.name==='You')+1
  let title=place===1?'You won':'Finished '+place+' / '+ranks.length
- let message=destinations[worldId].race+'   ·   '+fmt(finish),nextLevel=null
+ let message=p.course.name+'   ·   '+fmt(finish),nextLevel=null
  if(mode==='practice'&&level>=0){
   const oldRank=progress().rank
   const {earned,passed,first}=award(career,worldId,level,place,finish)
@@ -342,8 +351,8 @@ function data(){
   metric=replay?(gap<0?'−':'+')+Math.abs(Math.round(gap))+' m':'—'
   info=replay?'Best   /   '+fmt(career.times[worldId]):'Finish to set a ghost'
  }
- return {mode,metric,info,level,boosting:p.boosting,nitro:race?Math.round(100*p.nitro/p.tune.capacity):0,depleted:p.depleted,
- conditions:climate.clock+'   /   '+climate.label,speed:v*3.6,gear:p.v<-.1?'R':String(Math.min(6,1+Math.floor(v/10.5))),position:ranking().findIndex(q=>q.name==='You')+1,total:opponents.length+1,progress:clamp(Math.floor(p.s/length*100),0,100),time:fmt(elapsed),clue:hunt.found.length===12?'All cases recovered.':sites[hunt.ids[hunt.index]].hint,clueNumber:hunt.index+1,found:hunt.found.length,center:race?(elapsed<0?String(Math.ceil(-elapsed)):elapsed<.95?'GO':Math.cos(p.yaw-at(p.s).yaw)<-.3?'Wrong way':''):''}
+ return {course:p.course,remaining:race?Math.max(0,Math.ceil(p.course.length-p.s))+' m':'',mode,metric,info,level,boosting:p.boosting,nitro:race?Math.round(100*p.nitro/p.tune.capacity):0,depleted:p.depleted,
+ conditions:climate.clock+'   /   '+climate.label,speed:v*3.6,gear:p.v<-.1?'R':String(Math.min(6,1+Math.floor(v/10.5))),position:ranking().findIndex(q=>q.name==='You')+1,total:opponents.length+1,progress:race?clamp(Math.floor(p.s/p.course.length*100),0,100):0,time:fmt(elapsed),clue:hunt.found.length===12?'All cases recovered.':sites[hunt.ids[hunt.index]].hint,clueNumber:hunt.index+1,found:hunt.found.length,center:race?(elapsed<0?String(Math.ceil(-elapsed)):elapsed<.95?'GO':Math.cos(p.yaw-p.course.at(p.s).yaw)<-.3?'Wrong way':''):''}
 }
 function checkFind(){
  for(const id of hunt.ids){
@@ -416,22 +425,35 @@ function tick(now){
  skyTime=mode==='live'?Math.max(0,elapsed):skyTime+dt
  if(mode==='hunt')hunt.skyTime=skyTime
  climate=conditions(worldId,skyTime,weatherMode)
- if(mode==='live')for(let q of opponents){if(q.finish||elapsed<0)continue; const t=clamp((now-q.received)/1000,0,.08);q.x+=Math.sin(q.yaw)*q.v*t;q.z-=Math.cos(q.yaw)*q.v*t;q.received=now}
- if(mode==='practice')opponents=opponents.map((_,i)=>bot(i+1,Math.max(0,elapsed),undefined,levels[level]?.pace))
+ if(mode==='live'&&elapsed>=0)for(const q of opponents){
+  if(q.finish)continue
+  const t=clamp((now-q.received)/1000,0,.08)
+  q.x+=Math.sin(q.yaw)*q.v*t;q.z-=Math.cos(q.yaw)*q.v*t
+  q.s+=q.v*t;q.received=now
+ }
  if(running()&&(mode==='hunt'||elapsed>=0)){
  if(mode==='hunt'){
   traffic.step(p,dt,gfx.world,input)
   checkFind()
  }else{
-  const steps=Math.max(1,Math.ceil(dt*100))
+  const raceDt=Math.min(dt,elapsed)
+  const steps=Math.max(1,Math.ceil(raceDt*100)),h=raceDt/steps
   for(let i=0;i<steps;i++){
-   drive(p,input,dt/steps,true,gfx.world)
-   if(run)scoreDrift(run,p,dt/steps)
+   drive(p,input,h,true,gfx.world)
+   if(mode==='practice')advanceRivals(opponents,p.course,h,elapsed-raceDt+(i+1)*h)
+   if(!solo())solveGrid(p,opponents,p.course)
+   if(run)scoreDrift(run,p,h)
   }
   if(replay)sample(replay,elapsed)
-  if(tape&&p.s<length)capture(tape,p,elapsed)
+  if(tape&&p.s<p.course.length)capture(tape,p,elapsed)
  }
- if((mode==='practice'||solo())&&p.s>=length){finish=elapsed;result()}
+ if((mode==='practice'||solo())&&p.s>=p.course.length){finish=elapsed;result()}
+ }
+ // Finished rivals coast beyond the banner instead of vanishing on the line.
+ if(mode==='practice'||mode==='live')for(const q of opponents){
+  if(!q.finish)continue
+  const distance=Math.min(145,Math.max(0,elapsed-q.finish)*Math.max(22,q.v))
+  Object.assign(q,p.course.at(p.course.length+distance,q.lane??0))
  }
  if(mode==='live'&&now-packet>=36){send({type:'drive',x:p.x,z:p.z,yaw:p.yaw,v:p.v,boosting:p.boosting});packet=now}
  if(!running())return
@@ -443,7 +465,7 @@ function tick(now){
  }
 }
 window.addEventListener('pagehide',()=>{if(mode==='hunt')abandon()})
-if(TEST)window.bw={action,get at(){return at},sites,drive,driver,sky(t,w=0){skyTime=t;weatherMode=w;snap=true},get state(){return {p,opponents,hunt,view,gfx,mode,elapsed,traffic,climate,run,career,replay}},move(q){Object.assign(p,q);snap=true},setTime(t){startTime=performance.now()-t*1000}}
+if(TEST)window.bw={action,get at(){return p.course?.at||at},sites,drive,driver,sky(t,w=0){skyTime=t;weatherMode=w;snap=true},get state(){return {p,opponents,hunt,view,gfx,mode,elapsed,traffic,climate,run,career,replay}},move(q){Object.assign(p,q);snap=true},setTime(t){startTime=performance.now()-t*1000}}
 screen('menu')
 requestAnimationFrame(tick)
 

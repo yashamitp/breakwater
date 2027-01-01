@@ -56,8 +56,18 @@ export function map(canvas,p,full,race,others){
  }
  }else if(race){
  g.strokeStyle='#ffcb38';g.lineWidth=6;g.beginPath()
- for(let s=p.s;s<=p.s+215;s+=3){const q=at(s);g.lineTo(q.x,q.z)}
- g.stroke()
+ const end=Math.min(p.course.length,p.s+215)
+ for(let s=p.s;s<end;s+=3){const q=p.course.at(s);g.lineTo(q.x,q.z)}
+ const goal=p.course.at(end)
+ g.lineTo(goal.x,goal.z);g.stroke()
+ if(end===p.course.length){
+  g.save();g.translate(goal.x,goal.z);g.rotate(goal.yaw)
+  for(let i=-3;i<3;i++)for(let j=0;j<2;j++){
+   g.fillStyle=(i+j)%2?'#081320':'white'
+   g.fillRect(i*5,j*5-5,5,5)
+  }
+  g.restore()
+ }
  for(let q of others){g.beginPath();g.arc(q.x,q.z,5,0,6.29);g.fillStyle=q.ghost?'#43e8ff':'white';g.strokeStyle='#0a1724';g.lineWidth=2;g.stroke();g.fill()}
  }else{
  g.fillStyle='#fff';g.font='bold 17px Arial';g.textAlign='center';g.fillText('N',p.x,p.z-119)
