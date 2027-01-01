@@ -58,7 +58,7 @@ export function map(canvas,p,full,race,others){
  g.strokeStyle='#ffcb38';g.lineWidth=6;g.beginPath()
  for(let s=p.s;s<=p.s+215;s+=3){const q=at(s);g.lineTo(q.x,q.z)}
  g.stroke()
- for(let q of others){g.beginPath();g.arc(q.x,q.z,5,0,6.29);g.fillStyle='white';g.strokeStyle='#0a1724';g.lineWidth=2;g.stroke();g.fill()}
+ for(let q of others){g.beginPath();g.arc(q.x,q.z,5,0,6.29);g.fillStyle=q.ghost?'#43e8ff':'white';g.strokeStyle='#0a1724';g.lineWidth=2;g.stroke();g.fill()}
  }else{
  g.fillStyle='#fff';g.font='bold 17px Arial';g.textAlign='center';g.fillText('N',p.x,p.z-119)
  }

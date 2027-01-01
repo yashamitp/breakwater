@@ -1,11 +1,11 @@
 import {T,kit,paint,surface} from './mesh.js'
 import {tile} from './textures.js'
-import {validModel,finishColor} from './models.mjs'
+import {validModel,finishColor,paints,alloys,stripes} from './models.mjs'
 import {atmosphere} from './weather.js'
 import {conditions} from './climate.mjs'
 import {trafficView} from './traffic-view.js'
 import {build} from './world.js'
-import {car} from './car.js'
+import {car,decorateCoat} from './car.js'
 import {worldId,altitude,clamp,colors,nearest,roadSurface} from './route.mjs'
 const {sin,cos}=Math
 export function graphics(canvas){
@@ -52,6 +52,39 @@ export function graphics(canvas){
   return jets
  }
  let boostView=0
+ // Replay shells share the original body and wheel geometry. No reflections or shadows.
+ const ghosts=[],hologram=new T.MeshBasicMaterial({color:0x48e6ff,transparent:true,opacity:.37})
+ function prepareGhost(model){
+  const id=validModel(model)
+  if(!ghosts[id]){
+   const source=templates[id]??=car(finishColor(id,false),cube.texture,id)
+   const shell=source.group.clone()
+   shell.traverse(node=>{
+    if(!node.isMesh)return
+    node.visible=!node.material.transparent
+    node.castShadow=node.receiveShadow=false
+    node.material=hologram
+   })
+   shell.visible=false
+   ghosts[id]=shell
+   scene.add(shell)
+  }
+ }
+ function drawGhost(q,p){
+  if(!q||q.finish)return
+  const distance=Math.hypot(q.x-p.x,q.z-p.z)
+  if(distance<2.8||distance>250)return
+  const id=validModel(q.model)
+  hologram.opacity=.38*clamp((distance-2.8)/4,0,1)
+  const shell=ghosts[id]
+  shell.position.set(q.x,altitude(q.x,q.z)+.03,q.z)
+  const sx=sin(q.yaw),sz=-cos(q.yaw)
+  const slope=(altitude(q.x+sx,q.z+sz)-altitude(q.x-sx,q.z-sz))*.5
+  const bank=(altitude(q.x-sz,q.z+sx)-altitude(q.x+sz,q.z-sx))*.5
+  shell.rotation.set(Math.atan(slope),-q.yaw,Math.atan(bank),'YXZ')
+  shell.visible=true
+ }
+ const accent=new T.Color()
  function useCar(i,driver){
   const id=validModel(driver.model)
   if(!slots[i][id]){
@@ -62,20 +95,31 @@ export function graphics(canvas){
     m.onBeforeCompile=mat.onBeforeCompile;m.customProgramCacheKey=mat.customProgramCacheKey
     materials.set(mat,m)
    }
+   let rim
    function link(a,b){
+    if(a.material?.name==='alloy')b.material=rim??=a.material.clone()
     nodes.set(a,b)
     if(materials.has(a.material))b.material=materials.get(a.material)
     a.children.forEach((child,n)=>link(child,b.children[n]))
    }
    link(source.group,group)
-   slots[i][id]={group,jets:exhaust(group,id),body:nodes.get(source.body),model:id,lacquer:materials.get(source.lacquer),
+   slots[i][id]={group,rim,stripe:decorateCoat(materials.get(source.lacquer)),jets:exhaust(group,id),body:nodes.get(source.body),model:id,lacquer:materials.get(source.lacquer),
     red:materials.get(source.red),glow:materials.get(source.glow),
     wheels:source.wheels.map(w=>({...w,pivot:nodes.get(w.pivot),tire:nodes.get(w.tire)}))}
    scene.add(group)
   }
   if(cars[i])cars[i].group.visible=false
   const obj=cars[i]=slots[i][id]
-  obj.lacquer.color.set(driver.bot?colors[i]:finishColor(id,driver.seaGlass))
+  const style=driver.style
+  const pigment=driver.seaGlass?finishColor(id,true):paints[style?.[0]||0][1]??finishColor(id,false)
+  obj.lacquer.color.set(driver.bot?colors[i]:pigment)
+  const rim=style?.[1]||0,line=style?.[2]||0
+  if(obj.wheelTint!==rim||obj.lines!==line){
+   obj.rim.color.set(alloys[rim][1])
+   accent.set(stripes[line][1]||0)
+   obj.stripe.set(accent.r,accent.g,accent.b,line?1:0)
+   obj.wheelTint=rim;obj.lines=line
+  }
   return obj
  }
  const platform=new T.Group(),deck=kit(platform,1e6)
@@ -152,8 +196,8 @@ export function graphics(canvas){
  obj.group.visible=true
  return y+dy
  }
- function preview(id,seaGlass,rotation){
-  const key=id+'/'+seaGlass+'/'+rotation
+ function preview(id,seaGlass,rotation,style){
+  const key=id+'/'+seaGlass+'/'+rotation+'/'+style
   if(platform.visible&&previewKey===key&&!dirty)return
   const first=!platform.visible
   if(dirty||first){const previous=scale;scale=1;resize();scale=previous}
@@ -161,7 +205,7 @@ export function graphics(canvas){
   platform.visible=true;previewKey=key
   for(let obj of cars)if(obj)obj.group.visible=false
   for(let item of world.cases)item.visible=false
-  const obj=useCar(0,{model:id,seaGlass}),{x,y,z}=platform.position
+  const obj=useCar(0,{model:id,seaGlass,style}),{x,y,z}=platform.position
   obj.lacquer.emissive.set(0)
   position(obj,{x,z,yaw:0,v:0},0)
   obj.group.position.y=y;obj.group.rotation.set(0,-.82+rotation,0)
@@ -202,7 +246,7 @@ export function graphics(canvas){
  const along=dx*sin(angle)-dz*cos(angle),lateral=Math.abs(dx*cos(angle)+dz*sin(angle))
  // Ghost cars can overlap. Clear the camera corridor during a pass.
  const blocking=along<-.12&&along>-10&&lateral<3.35||Math.abs(along)<3.99&&lateral<1.94
- if(!mob||mob.finish||dx*dx+dz*dz>250000||blocking){if(cars[i])cars[i].group.visible=false}
+ if(!mob||mob.ghost||mob.finish||dx*dx+dz*dz>250000||blocking){if(cars[i])cars[i].group.visible=false}
  else position(useCar(i,mob),mob,dt)
  }
  const wanted=p.yaw+look
@@ -248,8 +292,11 @@ export function graphics(canvas){
  const low=quality==='Low'||scale<.96
  traffic.draw(streets,p,angle,low)
  sky.particles(p,others,streets,climate,phase,low,canvas.height)
+ const ghost=others[0]?.ghost?others[0]:null
+ if(ghost)drawGhost(ghost,p)
  engine.render(scene,camera)
+ if(ghost)ghosts[validModel(ghost.model)].visible=false
  }
- return {preview,draw,get world(){return world},switchWorld,adjust,engine,cars}
+ return {preview,draw,prepareGhost,get world(){return world},switchWorld,adjust,engine,cars}
 }
 

@@ -1,4 +1,4 @@
-import {models,validModel} from './models.mjs'
+import {models,validModel,styleOf} from './models.mjs'
 
 export const levels=[
  {name:'Rookie',pace:.62,target:3},
@@ -41,7 +41,13 @@ export function updateNitro(p,input,dt){
  return use
 }
 export function profile(saved,worlds){
+ const records=key=>Array.from({length:worlds},(_,i)=>{
+  const value=saved?.[key]?.[i]
+  return Number.isFinite(value)&&value>0?value:0
+ })
  return {
+  times:records('times'),drift:records('drift'),
+  looks:models.map((_,id)=>styleOf(saved?.looks?.[id])),
   credits:Number.isSafeInteger(saved?.credits)&&saved.credits>=0?saved.credits:300,
   builds:models.map((_,id)=>parts.map((_,part)=>tier(saved?.builds?.[id]?.[part]))),
   best:Array.from({length:worlds},(_,w)=>{

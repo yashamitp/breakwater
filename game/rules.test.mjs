@@ -335,6 +335,85 @@ test('Nitro drains on throttle, eases off above normal speed and recharges while
  for(let i=0;i<1600;i++)step(accelerate)
  assert.equal(p.nitro,4)
 })
+import {capture,recorder,playback,sample,standings,driftRun,scoreDrift,finishEvent,breakChain,timeTargets,medalCount} from './events.mjs'
+
+test('Drift scoring rewards linked forward slides only and breaks on a scrape or reset',()=>{
+ const run=driftRun(),p={v:26,s:0,slip:0}
+ function advance(n){
+  for(let i=0;i<n;i++){
+   p.s+=p.v*.01
+   scoreDrift(run,p,.01)
+  }
+ }
+ advance(50)
+ assert.equal(run.points,0)
+ p.slip=.34
+ advance(190)
+ assert(run.points>500)
+ assert.equal(run.combo,2)
+ p.scraped=true
+ advance(4)
+ assert.equal(run.combo,1)
+ const total=run.points
+ p.scraped=false;p.s=0
+ advance(220)
+ assert.equal(run.points,total)
+ p.s=run.high
+ advance(1000)
+ assert.equal(run.combo,5)
+ p.slip=0
+ advance(180)
+ assert.equal(run.combo,1)
+ p.slip=.3
+ advance(210)
+ breakChain(run)
+ assert.equal(run.combo,1)
+ assert.equal(run.peak,5)
+})
+test('Ghost storage is bounded and playback interpolates time, position and wrapped heading',()=>{
+ const tape=recorder()
+ capture(tape,{x:1,z:3,yaw:3.1,s:-3},0)
+ capture(tape,{x:3,z:5,yaw:-3.1,s:1},.1)
+ capture(tape,{x:4,z:6,yaw:-3,s:3},.15,true)
+ const run=playback(tape,.15)
+ const q=sample(run,.05)
+ assert(Math.abs(q.yaw-Math.PI)<.001)
+ assert.equal(q.x,2)
+ assert.equal(q.z,4)
+ assert.equal(q.s,-1)
+ assert.equal(sample(run,1).finish,true)
+ assert.equal(sample(run,.1).x,3)
+ assert.equal(playback(tape,.16),null)
+ assert.equal(playback({frames:[0,0,0,0,0,0,0,0,0,0]},.2),null)
+ for(let i=1;i<=20000;i++)capture(tape,{x:2,z:3,yaw:0,s:i},i*.1)
+ capture(tape,{x:2,z:3,yaw:0,s:21000},2001,true)
+ assert(tape.frames.length<=15000)
+ assert.equal(sample(playback(tape,2001),2001).s,21000)
+})
+test('Career imports previous bot progress, rewards new medals once and keeps separate world records',()=>{
+ const save=profile({best:[[91,80]],credits:425},3)
+ assert.equal(standings(save,circuits).xp,200)
+ const win=finishEvent(save,0,'ghost',57,circuits)
+ assert.equal(win.xp,300)
+ assert.equal(win.earned,700)
+ assert.equal(win.rank,1)
+ assert.equal(finishEvent(save,0,'ghost',58,circuits).xp,0)
+ assert.equal(save.times[0],57)
+ assert.equal(save.times[1],0)
+ assert.equal(finishEvent(save,0,'drift',0,circuits).earned,0)
+ assert.equal(finishEvent(save,0,'drift',1200,circuits).xp,100)
+ assert.equal(finishEvent(save,0,'drift',8500,circuits).xp,200)
+ assert.equal(finishEvent(save,0,'drift',5900,circuits).xp,0)
+ assert.equal(medalCount(timeTargets(length)[1],timeTargets(length),true),2)
+ assert.deepEqual(profile(JSON.parse(JSON.stringify(save)),3),save)
+})
+test('Cosmetics are per car, sanitized and independent of performance parts',()=>{
+ const save=profile({looks:[[4,1,2],[-1,1.1,500]]},3)
+ assert.deepEqual(save.looks,[[4,1,2],[0,0,0],[0,0,0],[0,0,0]])
+ assert.deepEqual(save.builds[0],[0,0,0])
+ assert.deepEqual(profile(save,3).looks,save.looks)
+})
+
 test('Open World ignores racing parts and boost input even on a prepared driver',()=>{
  const stock=driver({...at(250),model:2}),tuned={...stock}
  prepareRace(tuned,[3,3,3])

@@ -16,7 +16,7 @@ test('Public fallback, human-only rooms and cancellation when the lobby changes'
   socket.on('message',data=>list.push(JSON.parse(data)))
   t.after(()=>socket.terminate())
   await once(socket,'open')
-  socket.send(JSON.stringify({type,model,world,build}))
+  socket.send(JSON.stringify({type,model,world,build,style:[3,2,1]}))
   return {socket,list}
  }
  const first=await enter('public',0,0,[3,0,0])
@@ -37,6 +37,7 @@ test('Public fallback, human-only rooms and cancellation when the lobby changes'
  for(let driver of [first,canyon,snow])assert(driver.list.some(m=>m.type==='start'&&m.bots))
  const state=first.list.at(-1)
  assert.equal(state.players.length,6)
+ assert.deepEqual(state.players[0].style,[3,2,1])
  assert.equal(state.players.filter(q=>q.name.startsWith('Bot ')).length,5)
  assert.equal(privateRoom.list.at(-1).type,'waiting')
  const a=await enter('public',3),b=await enter('public',1)

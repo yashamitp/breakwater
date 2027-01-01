@@ -22,13 +22,13 @@ export function drive(p,input,dt,race,world){
  p.v+=force*dt+boost*15
  const friction=dragRate*p.v*p.v
  const gravel=Math.min(13.5,(p.model===2?.0054:.0105)*p.v*p.v)
- p.v-=Math.sign(p.v)*Math.min(Math.abs(p.v),(drag+(drift?13:0)+friction+p.dirt*gravel)*dt)
+ p.v-=Math.sign(p.v)*Math.min(Math.abs(p.v),(drag+(drift?(p.driftEvent?6:13):0)+friction+p.dirt*gravel)*dt)
  const limit=spec.speed/3.6
  if(!boost&&p.v>limit)p.v=Math.max(limit,p.v-dt*5)
  p.v=clamp(p.v,-12,limit+(race&&p.tune?boostSpeed:0))
- const slip=drift?p.steer*.47*83/spec.handling:0
+ const slip=drift?p.steer*(p.driftEvent?.71:.47)*83/spec.handling:0
  p.slip+=(slip-p.slip)*(1-Math.exp(-dt*4))
- const yawRate=clamp(p.v*.26,-1.7,1.7)/(1+Math.abs(p.v)*.022)*(drift?1.5:1)*spec.handling/83
+ const yawRate=clamp(p.v*.26,-1.7,1.7)/(1+Math.abs(p.v)*.022)*(drift?(p.driftEvent?1.16:1.5):1)*spec.handling/83
  p.yaw+=p.steer*yawRate*dt
  p.x+=p.v*dt*Math.sin(p.yaw-p.slip)
  p.z-=p.v*dt*Math.cos(p.yaw-p.slip)
@@ -39,7 +39,8 @@ export function drive(p,input,dt,race,world){
  }
  const next=nearest(p.x,p.z)
  if(race){
- if(Math.abs(next.off)>7.22){
+ p.scraped=Math.abs(next.off)>7.22
+ if(p.scraped){
  const q=at(next.s,Math.sign(next.off)*7.2)
  p.x=q.x;p.z=q.z
  const a=Math.atan2(Math.sin(p.yaw-q.yaw),Math.cos(p.yaw-q.yaw))

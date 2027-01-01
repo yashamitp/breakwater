@@ -1,3 +1,5 @@
+import {ranks,medals,driftTargets} from './events.mjs'
+import {paints,alloys,stripes} from './models.mjs'
 import {levels,parts,prices} from './race.mjs'
 const style = `
 #breakwater {
@@ -137,6 +139,52 @@ const style = `
  @media (max-aspect-ratio:1/1) and (max-height:725px){
   & .garage,& .car-info{gap:1.8dvh}
   & .car-info p{display:none}
+ }
+ & .shop{grid-template-rows:auto 1fr}
+ & .shop .car-info{gap:clamp(11px,2.6vh,28px);width:clamp(290px,31vw,580px)}
+ & .shop .car-info h1{font-size:min(5vw,9vh)}
+ & .swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-top:10px}
+ & .swatches.short{grid-template-columns:repeat(4,1fr)}
+ & .swatches button{height:clamp(32px,5.25vh,58px);background:linear-gradient(154deg,#fff5,transparent 45%,#0003),var(--color);box-shadow:inset 0 0 0 1px #bac9db99;display:grid;place-items:center;position:relative}
+ & .swatches button[aria-pressed=true]{outline:2px solid var(--sun);outline-offset:2px}
+ & .swatches button:hover{box-shadow:inset 0 0 0 2px white}
+ & .swatches button:disabled{opacity:.8}
+ & .swatches small{color:white;background:#001020bd;padding:2px 4px;font-size:clamp(9px,.8vw,15px);font-weight:700}
+ & .swatches .stripe{background:linear-gradient(110deg,#213346 34%,var(--color) 34% 48%,#213346 48% 52%,var(--color) 52% 66%,#213346 66%)}
+ & .shop .bar{width:100%}
+ & .shop .swatches-title{display:flex;gap:1em;align-items:center}
+ & .shop .label b{color:var(--sun)}
+ & .garage .garage-buttons{display:flex;gap:7px}
+ & .garage-buttons .bar{width:auto;font-size:clamp(12px,1vw,19px);padding-inline:.9em;white-space:nowrap}
+ & .garage-buttons .primary{flex-grow:1}
+ & .rankline{height:8px;display:block;background:#59758a59;transform:skew(-15deg);margin:.5em 0}
+ & .rankline i{height:100%;display:block;background:var(--sun)}
+ & .event-info{background:#051524e6;padding:.6em 1em;color:#ffda64;width:calc(100% - 1.6vw)}
+ & .event-info.ghost{color:#7eeeff}
+ & .stats .metric{min-width:3.05em}
+ & .panel .record{font-variant-numeric:tabular-nums;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#0a2034df;padding:.86em 1em;border-left:4px solid var(--accent)}
+ & .record strong{font-size:1.2em}
+ & .panel .careerRow{display:grid;gap:.15em}
+ & .careerRow small{font-weight:500;color:#b9cfdf}
+ & .bar:hover .careerRow small{color:inherit}
+ @media(max-aspect-ratio:1/1){
+  & .shop{grid-template-rows:1fr auto}
+  & .shop .car-info{width:100%;gap:1.8vh}
+  & .shop .car-info h1{font-size:min(9vw,5vh)}
+  & .shop .swatches{margin-top:6px}
+  & .shop .swatches button{height:clamp(27px,4vh,43px)}
+ }
+ @media(orientation:landscape) and (max-height:570px){
+  & .shop{padding-top:0;overflow-y:auto}
+  & .shop .car-info{gap:6px}
+  & .shop .car-info h1{font-size:5vh}
+  & .shop .swatches{margin-top:4px;gap:5px}
+  & .shop .swatches button{height:clamp(20px,6.5vh,35px)}
+  & .shop .car-info .eyebrow{display:none}
+  & .shop .car-info{width:36vw}
+  & .shop .label{font-size:10px}
+  & .garage-buttons .bar{font-size:11px;padding-inline:.65em}
+  & .garage-buttons .bar .icon{display:none}
  }
  & .nitro{margin-top:6px;display:grid;grid-template-columns:1fr auto;gap:5px 14px;width:calc(100% - 1.6vw);padding:.55em 1.1em .8em;background:#051524e6;color:#88e6ff;touch-action:none}
  & .nitro .charge{display:block;grid-column:1/-1;background:#254254;transform:skewX(-18deg);mask:repeating-linear-gradient(90deg,#000 0 calc(5% - 2px),transparent 0 5%)}
@@ -408,8 +456,30 @@ export function createUI(action) {
       ${driving ? `<button data-action="pause" class="action" aria-label="Pause"><kbd>Esc</kbd><span class="pause-text">Pause</span>${icon('hold')}</button>`:''}
     </div>`
   }
-  function garage({mode,index,models,reward,seaGlass}) {
+  function workshop(car,style,rank,reward,seaGlass){
+    const palette=(title,id,options,slot)=>`<div>
+      <span class="label swatches-title">${title}<b>${!slot&&seaGlass?'Sea glass':options[style[slot]][0]}</b></span>
+      <div class="swatches ${slot?'short':''}">${options.map(([name,color],i)=>{
+        const lock=!slot&&i>7+rank?ranks[i-7].name:''
+        const label=lock?name+' · Reach '+lock:name
+        return `<button class="${slot===2&&i?'stripe':''}" data-action="${id}" data-index="${i}" style="--color:${color||(slot?'#213346':car.hex)}"
+          title="${label}" aria-label="${label}" aria-pressed="${i===style[slot]&&(slot!==0||!seaGlass)}" ${lock?'disabled':''}>${lock||(!i&&slot!==1)?`<small>${lock||name}</small>`:''}</button>`
+      }).join('')}</div>
+    </div>`
+    return `<section class="garage shop">
+      <header><button class="back action" data-action="cancelStyle">${icon('prev')} Cancel</button>
+      ${reward?`<button class="paint action" data-action="paint" aria-pressed="${seaGlass}" aria-label="Sea glass">Sea glass</button>`:''}</header>
+      <div class="car-info">
+       <div>${mark('Garage &nbsp; / &nbsp; Customize')}<h1 class="display">${car.name}</h1></div>
+       ${palette('Paint','shade',paints,0)}${palette('Wheels','rim',alloys,1)}${palette('Stripes','stripe',stripes,2)}
+       ${button('applyStyle','Save style',true)}
+      </div>
+      <span class="rotate label">${icon('rotate')} Drag to rotate</span>
+    </section>`
+  }
+  function garage({mode,index,models,reward,seaGlass,editing,style,rank}) {
     const car = models[index], hunt = mode === 'hunt'
+    if(editing)return workshop(car,style,rank,reward,seaGlass)
     const spec = (label,value,unit) => `<div><span class="label">${label}</span><span class="num">${value}<small> ${unit}</small></span></div>`
     return `<section class="garage">
       <header>${back}
@@ -428,7 +498,7 @@ export function createUI(action) {
           ${spec('Acceleration',car.acceleration,'pts')}
           ${spec('Handling',car.handling,'pts')}
         </div>
-        ${button('confirmCar',hunt ? 'Drive' : 'Continue to lobby',true)}
+        <div class="garage-buttons">${button('customize','Customize')}${button('confirmCar',hunt ? 'Drive' : 'Continue to lobby',true)}</div>
       </div>
       <span class="rotate label">${icon('rotate')} Drag to rotate</span>
       <nav class="lineup" aria-label="Choose your car">
@@ -438,17 +508,20 @@ export function createUI(action) {
       </nav>
     </section>`
   }
-  function driving(hunt,level) {
+  function driving(hunt,level,mode) {
+    const solo=mode==='ghost'||mode==='drift',event=mode==='ghost'?'Ghost race':'Drift run'
     return `<section class="raceview">
       <div class="hud">
         ${hunt ? `<h2 class="tag label">${icon('box')}<span><span data-bind="found"></span> / 12 packages found</span></h2>${clue}` :
-        `<h2 class="tag label">${icon('flag')} ${level>=0?'Level '+(level+1)+' &nbsp; / &nbsp; '+target(level):raceTitle()}</h2>
+        `<h2 class="tag label">${icon('flag')} ${solo?event:level>=0?'Level '+(level+1)+' &nbsp; / &nbsp; '+target(level):raceTitle()}</h2>
         <div class="stats">
-          <div><p class="label">Position</p><span class="num"><span class="yellow" data-bind="position"></span><small> / <span data-bind="total"></span></small></span></div>
+          ${solo?`<div><p class="label">${mode==='ghost'?'Gap':'Points'}</p><span class="num metric yellow" data-bind="metric"></span></div>`:
+          `<div><p class="label">Position</p><span class="num"><span class="yellow" data-bind="position"></span><small> / <span data-bind="total"></span></small></span></div>`}
           <div><p class="label">Progress</p><span class="num"><span data-bind="progress"></span><small>%</small></span></div>
           <div><p class="label">Time</p><span class="num clock"><span data-bind="time"></span><small data-bind="frac"></small></span></div>
         </div>
         <div class="progress"><i></i></div>
+        ${solo?`<div class="event-info label ${mode}" data-bind="info"></div>`:''}
         <button class="nitro label" data-key="ShiftLeft" aria-label="Hold for nitro">
           <span>Nitro &nbsp; <span data-bind="nitro"></span>%</span>
           <span><span class="key">Shift / RB</span><span class="tap">Hold to boost</span></span>
@@ -480,13 +553,44 @@ export function createUI(action) {
       case 'menu':
         return `<section class="cover home">${photo}<div class="choice">
           ${mark(destinations[worldId].name+' &nbsp; / &nbsp; '+destinations[worldId].road)}${wordmark}
-          ${mode('lobby','flag','Race','Bot levels + multiplayer')}${mode('hunt','mount','Open World','Package hunt')}
+          ${mode('lobby','flag','Race','Career + multiplayer')}${mode('hunt','mount','Open World','Package hunt')}
         </div>
         <button class="action bottom" data-action="map">${worldMap}</button>
         ${tools(false)}</section>`
       case 'garage': return garage(d)
       case 'loading':
         return setup('Breakwater','Preparing scene',`<div class="meter" role="progressbar" aria-label="Loading"></div>`)
+      case 'career': {
+        const {rank,xp,worlds}=d.career,next=ranks[rank+1]
+        return setup('Driver career &nbsp; / &nbsp; '+xp+' XP',ranks[rank].name,`
+          <div>
+           <div class="balance label"><span>${next?'Next · '+next.name:'Max rank'}</span><span>${xp} / ${next?.xp||3600} XP</span></div>
+           <span class="rankline"><i style="width:${100*xp/(next?.xp||3600)}%"></i></span>
+           <p>${next?'Unlock '+paints[8+rank][0]+' paint at '+next.xp+' XP.':'All career paints unlocked.'} Earn 100 XP per new bot clear or medal.</p>
+          </div>
+          <div class="stack">${worlds.map(({clears,drift,ghost},i)=>`
+            <button data-action="careerWorld" data-index="${i}" class="bar">
+              <span class="careerRow"><span>${destinations[i].name} &nbsp; · &nbsp; ${(clears+drift+ghost)*100} XP</span>
+              <small>Bots ${clears}/6 &nbsp; / &nbsp; Drift ${medals[drift]} &nbsp; / &nbsp; Ghost ${medals[ghost]}</small></span>${icon('next')}
+            </button>`).join('')}
+          </div>
+          <div class="balance label">${raceTitle()} &nbsp; / &nbsp; ${d.credits} CR</div>
+          <div class="stack">${button('levels','Bot levels',true)}
+            <div class="pair">${button('slide','Drift run')}${button('trial','Ghost race')}</div>
+          </div>
+          ${toLobby}`)
+      }
+      case 'slide':case 'trial':{
+        const ghost=view==='trial',limits=ghost?d.targets:driftTargets
+        const best=ghost?d.time:d.drift
+        return setup(raceTitle()+' &nbsp; / &nbsp; Solo',ghost?'Ghost race':'Drift run',`
+          <p>${ghost?(d.hasGhost?'Beat your fastest lap. The cyan car follows your best run. A positive gap means you’re ahead.':'Complete a timed lap to save your ghost. Race it here on your next run.'):'Steer and hold the handbrake above 33 km/h. Link slides within 1.75 seconds for up to 5× points. Hitting the edge breaks the chain.'}</p>
+          <div class="balance label"><span>Personal best</span><span>${best?(ghost?d.record:best+' pts'):'No result yet'}</span></div>
+          <div class="stack">${limits.map((t,i)=>`<div class="record" style="--accent:${['#d09565','#d0deec','#ffcb38'][i]}"><span>${medals[i+1]} ${best&&(ghost?best<=t:best>=t)?'✓':''}</span><strong>${ghost?Math.floor(t/60)+':'+String(t%60).padStart(2,'0'):t+' pts'}</strong></div>`).join('')}</div>
+          <p>Earn 100 XP and 200 CR for each new medal.</p>
+          ${button(ghost?'ghost':'drift',ghost?(d.hasGhost?'Race ghost':'Set a time'):'Start drift run',true)}
+          ${toLobby}`)
+      }
       case 'levels':
         return setup(raceTitle()+' &nbsp; / &nbsp; Solo','Bot levels',`
           <p>Race five bots. Meet the target to advance. Earn 100 CR for every finish, plus a first clear bonus.</p>
@@ -523,7 +627,8 @@ export function createUI(action) {
           ${text(d.message)}
           <div class="balance label"><button data-action="lobby" title="Change car or world">${d.car} &nbsp; / &nbsp; Change</button><span>${d.credits} CR</span></div>
           <div class="stack">
-            ${button('levels','Bot levels',true)}
+            <div class="pair">${button('career','Career',true)}${button('levels','Bot levels')}</div>
+            <div class="pair">${button('slide','Drift run')}${button('trial','Ghost race')}</div>
             <div class="pair">${button('tuning','Upgrades')}${button('practice','Practice')}</div>
           </div>
           <div class="rule"></div>
@@ -547,7 +652,7 @@ export function createUI(action) {
           ${d.host && (ready||d.code) ? button('start','Start race',true,!ready) : ''}
           ${back}`)
       }
-      case 'race': case 'hunt': return driving(view === 'hunt',d.level)
+      case 'race': case 'hunt': return driving(view === 'hunt',d.level,d.mode)
       case 'map':
         return `<section class="cover sheet">
           <aside>
@@ -578,6 +683,7 @@ export function createUI(action) {
           <div class="stack">
             ${button('resume','Resume',true)}
             ${button('reset','Reset car')}
+            ${d.solo?`<div class="pair">${button('again','Restart')}${button('raceMenu','Race lobby')}</div>`:''}
             ${d.live?'':`<div class="forecast">
               <button data-action="clock" title="Advance time of day"><span>Time · ${d.clock}</span><kbd>N</kbd></button>
               <button data-action="weather" title="Cycle weather"><span>Weather · ${d.weather}</span><kbd>V</kbd></button>
@@ -590,7 +696,7 @@ export function createUI(action) {
         return setup(d.hunt ? 'Package hunt' : raceTitle(),d.title,`
           ${text(d.message)}
           ${list(d.rows)}
-          ${d.level>=0?`<div class="stack">
+          ${d.solo?`<div class="stack">${button('again','Race again',true)}<div class="pair">${button('career','Career')}${button('raceMenu','Race lobby')}</div></div>`:d.level>=0?`<div class="stack">
            ${d.nextLevel!=null?stageLink(d.nextLevel,'Next level') : button('again',d.title==='Try again'?'Retry level':'Race again',true)}
            <div class="pair">${button('levels','Bot levels')}${button('tuning','Upgrades')}</div>
           </div>`:button('again',d.hunt ? 'New hunt' : 'Race again',true)}

@@ -55,6 +55,7 @@ function samples(points,steps=4){
 function alloy(model){
  const wheel=new T.Group(),k=kit(wheel,1e6)
  const black=paint(0x131418),rubber=paint(0x1a1b20),chrome=new T.MeshPhongMaterial({color:0xadb4bc,shininess:90,specular:0xeeeeee})
+ chrome.name="alloy"
  const tread=surface(256,256,g=>{
  g.fillStyle='#24252a';g.fillRect(0,0,256,256)
  for(let j=0;j<256;j+=16){
@@ -84,6 +85,25 @@ function alloy(model){
  k.add(new T.TorusGeometry(.062,.003,5,24),chrome,.195,0,0,PI/2)
  k.pole(chrome,.196,0,0,.019,.009,0,0,PI/2);k.flush(false)
  return wheel
+}
+// Clone-specific stripe colour keeps the material and draw call count unchanged.
+export function decorateCoat(m){
+ const finish=m.onBeforeCompile
+ const stripe=new T.Vector4()
+ m.customProgramCacheKey=()=>'painted-coat'
+ m.onBeforeCompile=shader=>{
+  finish(shader)
+  shader.uniforms.stripe={value:stripe}
+  shader.vertexShader='varying vec3 panelPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n panelPoint=position;')
+  shader.fragmentShader='uniform vec4 stripe; varying vec3 panelPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   float lineDist=abs(abs(panelPoint.x)-.146);
+   float aa=max(.001,fwidth(panelPoint.x));
+   float mask=(1.-smoothstep(.098-aa,.098+aa,lineDist))*smoothstep(.41,.48,panelPoint.y);
+   diffuseColor.rgb=mix(diffuseColor.rgb,stripe.rgb,mask*stripe.a);
+  `)
+ }
+ return stripe
 }
 export function car(color,env,model=0){
  shadow??=decal()

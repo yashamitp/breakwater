@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {networkInterfaces} from 'node:os'
 import {execFile} from 'node:child_process'
 import {randomInt} from 'node:crypto'
-import {validModel} from './game/models.mjs'
+import {validModel,styleOf} from './game/models.mjs'
 import {raceStats,boostSpeed} from './game/race.mjs'
 import {bot} from './game/drive.mjs'
 import {circuits,validWorld} from './game/route.mjs'
@@ -35,7 +35,7 @@ function begin(r){
 }
 function snapshots(r){
  const elapsed=(Date.now()-r.start)/1000
- const players=r.players.map(({id,name,x,z,yaw,v,s,finish,model,seaGlass,boosting})=>({id,name,x,z,yaw,v,s,finish,model,seaGlass,boosting}))
+ const players=r.players.map(({id,name,x,z,yaw,v,s,finish,model,seaGlass,style,boosting})=>({id,name,x,z,yaw,v,s,finish,model,seaGlass,style,boosting}))
  if(r.bots)for(let i=1;i<=5;i++){
   const opponent=bot(i,Math.max(0,elapsed),r.route)
   players.push({...opponent,id:6+i,name:'Bot '+i,v:elapsed<0?0:opponent.v})
@@ -66,6 +66,7 @@ ws.on('connection',socket=>{
  do{code=randomInt(36**4,36**5).toString(36).toUpperCase()}while(rooms.has(code))
  r={code,world,route:circuits[world],public:m.type==='public',players:[]};rooms.set(code,r)
  }}
+ p.style=styleOf(m.style)
  p.model=validModel(m.model);p.seaGlass=m.seaGlass===true
  p.maxSpeed=raceStats(p.model,m.build).speed/3.6+boostSpeed
  p.id=[0,1,2,3,4,5].find(id=>!r.players.some(a=>a.id===id));p.name='Driver '+(p.id+1)

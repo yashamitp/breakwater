@@ -15,6 +15,18 @@ Open **Breakwater.html** directly for the package hunt or choose **Race → Gara
 - **Race** is one lap of the selected circuit. Follow the yellow route. Cars can pass through each other. Going off the road slows and redirects the car. Cross the line after a full circuit to finish. Bot levels and Practice pause when you open the menu. A live race continues.
 - **Public match** pairs drivers in the same world on this server and starts automatically after a second driver joins. If you are still alone after 10 seconds, the server starts a race with five bots. Private rooms remain human-only and use the host’s world. In a **private room**, share the five-character code with other players on the same server and use Start race. Rooms hold 2–6 players.
 
+## Career and solo events
+
+Choose **Race**, select a car and world, and open **Career** in the lobby. Each of the three worlds offers six bot levels, a Drift run and a Ghost race. Select a world on the career board to switch to its lobby. Each first bot clear and each new medal adds 100 XP. Existing clears count automatically. Street (300 XP), Pro (900), Elite (1,800) and Legend (3,000) unlock Rose, Aurora, Sunburst and Titanium paint respectively.
+
+- **Drift run** scores one lap. Steer and use the handbrake above 33 km/h. Sustain the slide and link corners within 1.75 seconds for a multiplier up to 5×. Only new forward distance scores. Scraping the edge, reversing or resetting breaks the combo. Bronze, silver and gold require 1,200, 3,600 and 7,500 points.
+- **Ghost race** saves your fastest timed lap per world in this browser. Your next run shows a translucent cyan replay and a distance gap. A positive gap means you are ahead. The ghost fades when it overlaps your car and never blocks your path. Changing cars lets you challenge your previous time. Medal targets vary by circuit.
+- Finishing a timed lap or a scored drift run earns 100 CR plus 200 CR per new medal. Pausing freezes both events. Practice and multiplayer do not affect XP.
+
+## Customize your cars
+
+In either garage, choose **Customize** and try paint, wheel finishes and twin racing stripes. Drag the preview to rotate. **Save style** applies your choices to this car across races and Open World. **Cancel** discards the preview. The Sea Glass finish unlocked through the package hunt remains available. Cosmetic changes leave driving stats unchanged.
+
 ## Bot levels and upgrades
 
 Choose **Race**, select a car and world, then continue to the lobby. **Bot levels** has six races per world, from Rookie through Champion, each against five computer drivers. Place in the top three for the first two levels, top two for the next two and first for the last two. Meeting the target unlocks the next level and records your best qualifying time. Practice, public matches and private rooms are separate from level progress.
@@ -31,7 +43,7 @@ A complete day takes four minutes of driving. New drives begin at 15:30. The ope
 
 Breakwater gets rain and wet asphalt, Red Canyon gets blowing dust, and Frost Valley gets snow with a light covering on the road. Clouds and haze move in before each weather front. These effects change visibility and lighting. The handling of each car stays consistent.
 
-Open the pause menu in Open World, Bot levels or Practice to advance the clock or change the weather. Time continues after you resume. Weather cycles through Auto, the local weather effect and Clear. Each new drive starts with Auto. Live matches use synchronized conditions and disable manual overrides.
+Open the pause menu in Open World or any solo event to advance the clock or change the weather. Time continues after you resume. Weather cycles through Auto, the local weather effect and Clear. Each new drive starts with Auto. Live matches use synchronized conditions and disable manual overrides.
 
 ## Controls
 

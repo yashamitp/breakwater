@@ -155,7 +155,7 @@ function runningLights(scene){
    pool.setMatrixAt(pool.count++,pose.matrix)
   }
   vehicle(p)
-  for(const q of others)vehicle(q)
+  for(const q of others)if(!q.ghost)vehicle(q)
   if(list)for(const q of list)vehicle(q)
   pool.instanceMatrix.needsUpdate=true;pos.needsUpdate=colors.needsUpdate=true;g.setDrawRange(0,n)
  }
